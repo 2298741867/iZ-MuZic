@@ -96,6 +96,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val pendingOAuthRedirect = mutableStateOf<Uri?>(null)
+    private val pendingShortcutTarget = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,7 +104,7 @@ class MainActivity : ComponentActivity() {
         // Configure Firebase App Check with launch intent before UI or ViewModels
         configureAppCheck(this, intent)
         TelemetryManager.recordAppStart("MainActivity")
-        captureOAuthRedirect(intent)
+        captureLaunchIntent(intent)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -113,7 +114,9 @@ class MainActivity : ComponentActivity() {
             CovenantWarpTheme {
                 CovenantWarpApp(
                     oauthRedirectUri = pendingOAuthRedirect.value,
-                    onOAuthRedirectHandled = { pendingOAuthRedirect.value = null }
+                    onOAuthRedirectHandled = { pendingOAuthRedirect.value = null },
+                    shortcutTarget = pendingShortcutTarget.value,
+                    onShortcutHandled = { pendingShortcutTarget.value = null }
                 )
             }
         }
@@ -123,13 +126,15 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         configureAppCheck(this, intent)
-        captureOAuthRedirect(intent)
+        captureLaunchIntent(intent)
     }
 
-    private fun captureOAuthRedirect(intent: Intent?) {
+    private fun captureLaunchIntent(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == "covenantwarp" && data.host == "oauth") {
-            pendingOAuthRedirect.value = data
+        if (data.scheme != "covenantwarp") return
+        when (data.host) {
+            "oauth" -> pendingOAuthRedirect.value = data
+            "shortcut" -> pendingShortcutTarget.value = data.lastPathSegment
         }
     }
 }
@@ -178,6 +183,8 @@ private val Destinations = listOf(
 fun CovenantWarpApp(
     oauthRedirectUri: Uri? = null,
     onOAuthRedirectHandled: () -> Unit = {},
+    shortcutTarget: String? = null,
+    onShortcutHandled: () -> Unit = {},
     viewModel: ProtocolViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -190,6 +197,18 @@ fun CovenantWarpApp(
         if (oauthRedirectUri != null) {
             viewModel.handleOAuthRedirectUri(oauthRedirectUri)
             onOAuthRedirectHandled()
+        }
+    }
+
+    LaunchedEffect(shortcutTarget) {
+        when (shortcutTarget) {
+            "pollux" -> viewModel.openPollux()
+            "music" -> viewModel.selectTab(ProtocolTab.MUSIC)
+            "covenants" -> viewModel.selectTab(ProtocolTab.COVENANTS)
+            "telemetry" -> viewModel.selectTab(ProtocolTab.TELEMETRY)
+        }
+        if (shortcutTarget != null) {
+            onShortcutHandled()
         }
     }
 

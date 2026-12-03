@@ -58,4 +58,17 @@
     <string name="diagnostic_uptime_label">Session Uptime</string>
     <string name="diagnostic_run_probe">Run Probe</string>
     <string name="diagnostic_probing">Probing…</string>
+
+    <string name="shortcut_pollux_short">Ask Gemini</string>
+    <string name="shortcut_pollux_long">Talk to Pollux &amp; Gemini Twin</string>
+    <string name="shortcut_pollux_disabled">Pollux voice assistant shortcut is disabled</string>
+    <string name="shortcut_music_short">iZ-MuZic</string>
+    <string name="shortcut_music_long">Open iZ-MuZic Discovery &amp; Map</string>
+    <string name="shortcut_music_disabled">Music discovery shortcut is disabled</string>
+    <string name="shortcut_covenants_short">Covenants</string>
+    <string name="shortcut_covenants_long">Open Federated AI Covenants</string>
+    <string name="shortcut_covenants_disabled">Covenants shortcut is disabled</string>
+    <string name="shortcut_telemetry_short">WARP+ Relay</string>
+    <string name="shortcut_telemetry_long">Open WARP+ Telemetry &amp; Relay</string>
+    <string name="shortcut_telemetry_disabled">Telemetry shortcut is disabled</string>
 </resources>
