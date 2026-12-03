@@ -1,7 +1,7 @@
 {
   "service": "iZ-MuZic",
-  "executedAt": "2026-12-03T02:24:02.776Z",
-  "traceId": "b38d7452d33b929d088111956ee399d0",
+  "executedAt": "2026-12-03T03:35:29.885Z",
+  "traceId": "9e9f46782c931776a27baa70a97fb371",
   "passed": true,
   "gradleCommand": "cd android && ./gradlew :app:testJourneysTestDefaultDebugTestSuite",
   "checks": [
