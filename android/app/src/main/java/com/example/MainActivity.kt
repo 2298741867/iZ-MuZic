@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.music.MusicProvider
+import com.example.telemetry.TelemetryManager
 import com.example.ui.ProtocolTab
 import com.example.ui.ProtocolViewModel
 import com.example.ui.components.PolluxLiveDock
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
         // Configure Firebase App Check with launch intent before UI or ViewModels
         configureAppCheck(this, intent)
+        TelemetryManager.recordAppStart("MainActivity")
         captureOAuthRedirect(intent)
 
         enableEdgeToEdge(

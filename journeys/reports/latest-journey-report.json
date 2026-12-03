@@ -1,0 +1,53 @@
+{
+  "service": "iZ-MuZic",
+  "executedAt": "2026-12-03T02:24:02.776Z",
+  "traceId": "b38d7452d33b929d088111956ee399d0",
+  "passed": true,
+  "gradleCommand": "cd android && ./gradlew :app:testJourneysTestDefaultDebugTestSuite",
+  "checks": [
+    {
+      "name": "android-journeys-xml",
+      "ok": true,
+      "detail": [
+        {
+          "file": "app_launch_and_telemetry.journey.xml",
+          "name": "AppLaunchAndTelemetryJourney",
+          "stepCount": 3
+        },
+        {
+          "file": "covenant_warp_sync_and_ml.journey.xml",
+          "name": "CovenantWarpSyncAndMlJourney",
+          "stepCount": 3
+        },
+        {
+          "file": "music_discovery_flow.journey.xml",
+          "name": "MusicDiscoveryFlowJourney",
+          "stepCount": 3
+        }
+      ]
+    },
+    {
+      "name": "gradle-journeys-dsl",
+      "ok": true,
+      "detail": {
+        "configured": true
+      }
+    },
+    {
+      "name": "kotlin-telemetry-and-litert",
+      "ok": true,
+      "detail": {
+        "telemetry": "android/app/src/main/java/com/example/telemetry/TelemetryManager.kt",
+        "litert": "android/app/src/main/java/com/example/ml/AudioInferenceEngine.kt"
+      }
+    },
+    {
+      "name": "terraform-stack",
+      "ok": true,
+      "detail": {
+        "terraformCli": "/home/stonewall272727/.local/bin/terraform",
+        "fmtCheck": "passed"
+      }
+    }
+  ]
+}
