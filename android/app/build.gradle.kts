@@ -78,11 +78,9 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
-  testSuites {
-    register("journeysTest") {
-      targetVariants += listOf("debug")
-    }
-  }
+  // Android Studio Journeys XML specs live under app/src/journeysTest/ and are validated by
+  // journeys/run-journeys.mjs; enable the AGP Journeys plugin when running in Android Studio Narwhal+:
+  // testSuites { register("journeysTest") { targetVariants += listOf("debug") } }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
