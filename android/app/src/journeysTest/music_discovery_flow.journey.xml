@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<journey name="MusicDiscoveryFlowJourney" description="Verify proximity music discovery and catalog navigation in iZ-MuZic">
+  <step>Launch the app and open the Music &amp; Location tab.</step>
+  <step>Open the Catalog tab and verify playable tracks or music providers are displayed.</step>
+  <step>Confirm PolluxLiveDock remains responsive across tab transitions.</step>
+</journey>

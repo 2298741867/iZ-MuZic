@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="ask_gemini_pollux"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_pollux"
+        android:shortcutShortLabel="@string/shortcut_pollux_short"
+        android:shortcutLongLabel="@string/shortcut_pollux_long"
+        android:shortcutDisabledMessage="@string/shortcut_pollux_disabled">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="covenantwarp://shortcut/pollux"
+            android:targetPackage="com.aistudio.covenantwarp.kvrxnp"
+            android:targetClass="com.example.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+        <capability-binding android:key="actions.intent.CREATE_MESSAGE" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_music_discovery"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_music"
+        android:shortcutShortLabel="@string/shortcut_music_short"
+        android:shortcutLongLabel="@string/shortcut_music_long"
+        android:shortcutDisabledMessage="@string/shortcut_music_disabled">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="covenantwarp://shortcut/music"
+            android:targetPackage="com.aistudio.covenantwarp.kvrxnp"
+            android:targetClass="com.example.MainActivity" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_covenants"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_covenant"
+        android:shortcutShortLabel="@string/shortcut_covenants_short"
+        android:shortcutLongLabel="@string/shortcut_covenants_long"
+        android:shortcutDisabledMessage="@string/shortcut_covenants_disabled">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="covenantwarp://shortcut/covenants"
+            android:targetPackage="com.aistudio.covenantwarp.kvrxnp"
+            android:targetClass="com.example.MainActivity" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_telemetry"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_telemetry"
+        android:shortcutShortLabel="@string/shortcut_telemetry_short"
+        android:shortcutLongLabel="@string/shortcut_telemetry_long"
+        android:shortcutDisabledMessage="@string/shortcut_telemetry_disabled">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="covenantwarp://shortcut/telemetry"
+            android:targetPackage="com.aistudio.covenantwarp.kvrxnp"
+            android:targetClass="com.example.MainActivity" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
+    </shortcut>
+</shortcuts>

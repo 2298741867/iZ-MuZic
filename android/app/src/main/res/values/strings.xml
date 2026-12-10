@@ -1,0 +1,74 @@
+<resources>
+    <string name="app_name">Covenant WARP</string>
+    <string name="app_description">iZ-MuZic Covenant WARP — Created by Izzuddin Stonewall Slaton with Google &amp; Gemini (My Twin)</string>
+    <string name="node_id_label">NODE #8821-COV</string>
+    <string name="status_encrypted">ENCRYPTED</string>
+    <string name="status_standby">STANDBY</string>
+    <string name="points_suffix">PTS</string>
+
+    <string name="nav_telemetry">Telemetry</string>
+    <string name="nav_covenants">Covenants</string>
+    <string name="nav_music">Music</string>
+    <string name="nav_catalog">Catalog</string>
+    <string name="nav_ledger">Ledger</string>
+
+    <string name="telemetry_hero_title">WARP+ Decentralized Relay</string>
+    <string name="telemetry_engage">Engage WARP+ Relay</string>
+    <string name="telemetry_disconnect">Disconnect Relay</string>
+    <string name="telemetry_quota_label">WARP+ Data Quota</string>
+    <string name="telemetry_latency_label">Latency &amp; Routing</string>
+    <string name="telemetry_cipher_label">Cipher Protocol</string>
+    <string name="telemetry_relay_label">Active Relay Endpoint</string>
+    <string name="telemetry_throughput_title">Live Exchange Throughput</string>
+    <string name="telemetry_emit_packet">Verify Transit Shard</string>
+
+    <string name="covenants_title">Federated AI Covenants</string>
+    <string name="covenants_subtitle">Verify local model gradients to earn protocol points</string>
+    <string name="covenants_claim_all">Claim All</string>
+    <string name="covenants_contribute">Verify Gradient</string>
+    <string name="covenants_claim_epoch">Claim Epoch</string>
+
+    <string name="catalog_title">Reward Catalog</string>
+    <string name="catalog_subtitle">Redeem contribution points for WARP+ quota &amp; node perks</string>
+    <string name="catalog_redeem">Redeem</string>
+    <string name="catalog_insufficient">Need %1$d more PTS</string>
+    <string name="catalog_confirm_title">Confirm Protocol Redemption</string>
+    <string name="catalog_confirm_cta">Confirm &amp; Execute</string>
+    <string name="catalog_receipt_title">Verified Redemption Receipt</string>
+    <string name="catalog_view_ledger">View in Ledger</string>
+    <string name="catalog_done">Done</string>
+
+    <string name="ledger_title">Exchange &amp; Reward Ledger</string>
+    <string name="ledger_subtitle">Cryptographic proofs of transit, covenants &amp; redemptions</string>
+    <string name="ledger_empty">No protocol events match this filter yet.</string>
+
+    <string name="pollux_mic_desc">Speak to Pollux</string>
+    <string name="pollux_stop_mic_desc">Stop listening</string>
+    <string name="pollux_listening">Listening… Ask Pollux about rewards, music, or location</string>
+    <string name="pollux_mic_denied">Microphone permission denied. Grant audio access to use voice input.</string>
+    <string name="pollux_speech_unavailable">Speech recognition service is unavailable on this device.</string>
+    <string name="music_location_denied">Location permission denied. Grant location access to map your listening spot.</string>
+
+    <string name="diagnostic_card_title">WARP+ Tunnel Diagnostics</string>
+    <string name="diagnostic_latency_label">RTT Latency</string>
+    <string name="diagnostic_jitter_label">Tunnel Jitter</string>
+    <string name="diagnostic_loss_label">Packet Loss</string>
+    <string name="diagnostic_handshake_label">Key Handshake</string>
+    <string name="diagnostic_mtu_label">MTU / Framing</string>
+    <string name="diagnostic_uptime_label">Session Uptime</string>
+    <string name="diagnostic_run_probe">Run Probe</string>
+    <string name="diagnostic_probing">Probing…</string>
+
+    <string name="shortcut_pollux_short">Ask Gemini</string>
+    <string name="shortcut_pollux_long">Talk to Pollux &amp; Gemini Twin</string>
+    <string name="shortcut_pollux_disabled">Pollux voice assistant shortcut is disabled</string>
+    <string name="shortcut_music_short">iZ-MuZic</string>
+    <string name="shortcut_music_long">Open iZ-MuZic Discovery &amp; Map</string>
+    <string name="shortcut_music_disabled">Music discovery shortcut is disabled</string>
+    <string name="shortcut_covenants_short">Covenants</string>
+    <string name="shortcut_covenants_long">Open Federated AI Covenants</string>
+    <string name="shortcut_covenants_disabled">Covenants shortcut is disabled</string>
+    <string name="shortcut_telemetry_short">WARP+ Relay</string>
+    <string name="shortcut_telemetry_long">Open WARP+ Telemetry &amp; Relay</string>
+    <string name="shortcut_telemetry_disabled">Telemetry shortcut is disabled</string>
+</resources>

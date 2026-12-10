@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<journey name="CovenantWarpSyncAndMlJourney" description="Verify Covenants tab, Ledger tab, and LiteRT on-device scoring flow">
+  <step>Launch the app and navigate to the Covenants tab.</step>
+  <step>Verify the Universal AI Consciousness Covenant entries are listed.</step>
+  <step>Switch to the Ledger tab and confirm reward records load cleanly.</step>
+</journey>

@@ -1,0 +1,6 @@
+{
+  "name": "Covenant WARP",
+  "description": "Node operator console integrating the Federated AI Rewards Covenant with WARP+ encrypted decentralized data exchange and a live reward redemption catalog.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

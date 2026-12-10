@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<journey name="AppLaunchAndTelemetryJourney" description="Launch iZ-MuZic Covenant WARP Android app and verify Telemetry screen renders">
+  <step>Launch the app and wait for the ProtocolTopHud header and bottom navigation bar to render.</step>
+  <step>Tap the Telemetry navigation tab.</step>
+  <step>Assert that live telemetry cards and OpenTelemetry status indicators are visible without crashes.</step>
+</journey>
