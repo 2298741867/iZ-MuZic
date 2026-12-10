@@ -1,4 +1,17 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
+
+val localProperties = Properties().apply {
+  val localPropsFile = rootProject.file("local.properties")
+  if (localPropsFile.isFile) {
+    localPropsFile.inputStream().use { load(it) }
+  }
+}
+
+val mapsApiKey: String =
+  localProperties.getProperty("MAPS_API_KEY")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("MAPS_API_KEY")?.takeIf { it.isNotBlank() }
+    ?: ""
 
 plugins {
   alias(libs.plugins.android.application)
@@ -20,7 +33,7 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    manifestPlaceholders["MAPS_API_KEY"] = "MY_MAPS_API_KEY"
+    manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
