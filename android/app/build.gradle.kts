@@ -22,11 +22,11 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.izmuzic.app"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.covenantwarp.kvrxnp"
+    applicationId = "com.izmuzic.app"
     minSdk = 24
     targetSdk = 36
     versionCode = 1

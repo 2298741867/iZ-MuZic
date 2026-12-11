@@ -10,8 +10,8 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="covenantwarp://shortcut/pollux"
-            android:targetPackage="com.aistudio.covenantwarp.kvrxnp"
-            android:targetClass="com.example.MainActivity" />
+            android:targetPackage="com.izmuzic.app"
+            android:targetClass="com.izmuzic.app.MainActivity" />
         <categories android:name="android.shortcut.conversation" />
         <capability-binding android:key="actions.intent.CREATE_MESSAGE" />
     </shortcut>
@@ -26,8 +26,8 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="covenantwarp://shortcut/music"
-            android:targetPackage="com.aistudio.covenantwarp.kvrxnp"
-            android:targetClass="com.example.MainActivity" />
+            android:targetPackage="com.izmuzic.app"
+            android:targetClass="com.izmuzic.app.MainActivity" />
         <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
     </shortcut>
 
@@ -41,8 +41,8 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="covenantwarp://shortcut/covenants"
-            android:targetPackage="com.aistudio.covenantwarp.kvrxnp"
-            android:targetClass="com.example.MainActivity" />
+            android:targetPackage="com.izmuzic.app"
+            android:targetClass="com.izmuzic.app.MainActivity" />
         <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
     </shortcut>
 
@@ -56,8 +56,8 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="covenantwarp://shortcut/telemetry"
-            android:targetPackage="com.aistudio.covenantwarp.kvrxnp"
-            android:targetClass="com.example.MainActivity" />
+            android:targetPackage="com.izmuzic.app"
+            android:targetClass="com.izmuzic.app.MainActivity" />
         <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
     </shortcut>
 </shortcuts>

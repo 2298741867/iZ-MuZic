@@ -20,5 +20,5 @@ flowchart TB
 2. **`web/` (Next Milestone — Synchrostream Web App)**
    - Planned shared web UI consuming the Bringin' It Home API (`/auth/*`, `/tracks`, `/tracks/:id/listen/*`, `/me/balance`, `/me/ledger`) from `universal-ai-consciousness-covenant`.
 3. **Recommended Next Android Cleanup**
-   - Migrate `namespace = "com.example"` in `android/app/build.gradle.kts` to a dedicated package namespace (e.g., `com.izzianity.izmuzic`) once ready to publish on Google Play.
+   - Migrate `namespace = "com.izmuzic.app"` in `android/app/build.gradle.kts` to a dedicated package namespace (e.g., `com.izzianity.izmuzic`) once ready to publish on Google Play.
    - Replace placeholder `MAPS_API_KEY` via `.env` / Secrets Gradle Plugin rather than default manifest placeholders.

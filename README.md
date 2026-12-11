@@ -32,7 +32,7 @@ flowchart TB
 ```text
 iZ-MuZic/
 ├── android/                        # Unified Kotlin / Jetpack Compose Android app (compileSdk 36, minSdk 24)
-│   ├── app/src/main/java/com/example/
+│   ├── app/src/main/java/com/izmuzic/app/
 │   │   ├── music/                  # MusicAiService, MusicAudioPlayer, MusicServiceManager
 │   │   ├── location/               # ListeningLocationTracker (proximity & listening spot mapping)
 │   │   ├── ai/                     # PolluxAssistant, PolluxLiveSessionManager, PolluxTaskQueue
@@ -88,6 +88,13 @@ MAPS_API_KEY=your_google_maps_api_key
 ```
 
 `android/app/build.gradle.kts` reads `MAPS_API_KEY` from `local.properties` first, then `System.getenv("MAPS_API_KEY")`, and falls back safely to an empty string `""` when unset.
+
+Download the real `google-services.json` (git-ignored) from Firebase project `tryagain-5d7c2` for package `com.izmuzic.app`:
+
+```bash
+firebase apps:sdkconfig android 1:671402798702:android:0a22d97c209f0ae70a807f --project tryagain-5d7c2 -o android/app/google-services.json
+```
+*(See `android/app/google-services.json.example` for the expected schema.)*
 
 ### 2. Run Unit Tests & Build Debug APK
 

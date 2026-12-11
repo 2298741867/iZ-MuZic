@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "671402798702",
+    "project_id": "tryagain-5d7c2",
+    "storage_bucket": "tryagain-5d7c2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:671402798702:android:0a22d97c209f0ae70a807f",
+        "android_client_info": {
+          "package_name": "com.izmuzic.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "REPLACE_WITH_FIREBASE_ANDROID_API_KEY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
