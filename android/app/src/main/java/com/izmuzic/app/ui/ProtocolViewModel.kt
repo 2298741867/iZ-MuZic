@@ -65,6 +65,7 @@ enum class ProtocolTab {
     TELEMETRY,
     COVENANTS,
     MUSIC,
+    SYNCHRO,
     CATALOG,
     LEDGER
 }

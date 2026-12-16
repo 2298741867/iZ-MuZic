@@ -1,23 +1,18 @@
-name: Android CI
+name: iZ-MuZic Unified CI
 
 on:
   push:
     branches: [main]
-    paths:
-      - "android/**"
-      - ".github/workflows/android-ci.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "android/**"
-      - ".github/workflows/android-ci.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   build-and-test:
-    name: Build & Unit Tests
+    name: Android Build & Unit Tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -56,3 +51,49 @@ jobs:
 
       - name: Run Debug Unit Tests and Build Check
         run: gradle testDebugUnitTest assembleDebug --stacktrace
+
+  web-and-journeys:
+    name: Web Studio Build, Tests & Journeys
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Type-check and build web companion
+        working-directory: web
+        run: npm run build
+
+      - name: Run web Vitest suite
+        working-directory: web
+        run: npm test
+
+      - name: Run Journeys verification
+        run: node journeys/run-journeys.mjs
+
+  terraform-validate:
+    name: Terraform Format & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Terraform fmt & validate
+        working-directory: terraform
+        run: |
+          terraform fmt -check -recursive .
+          terraform init -backend=false
+          terraform validate

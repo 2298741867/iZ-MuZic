@@ -1,0 +1,252 @@
+{
+  "entities": {
+    "ApiKey": {
+      "title": "API Key Vault Item",
+      "description": "Secure multi-cloud API key metadata and encrypted payload",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user ID matching request.auth.uid"
+        },
+        "keyName": {
+          "type": "string",
+          "description": "Display label for the API key"
+        },
+        "cloudProvider": {
+          "type": "string",
+          "enum": ["AWS", "GCP", "AZURE", "CLOUDFLARE", "ORACLE", "OTHER"],
+          "description": "Target cloud environment"
+        },
+        "maskedKey": {
+          "type": "string",
+          "description": "Masked representation for display"
+        },
+        "encryptedKeyPayload": {
+          "type": "string",
+          "description": "Encrypted key payload"
+        },
+        "accessPolicy": {
+          "type": "string",
+          "description": "Access control policy definition"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "ROTATED", "EXPIRED", "REVOKED"],
+          "description": "Current lifecycle status"
+        },
+        "rotationDays": {
+          "type": "integer",
+          "description": "Configured rotation interval in days"
+        },
+        "lastRotatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of previous key rotation"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the key was vaulted. Submitted as FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the key was last updated. Submitted as FieldValue.serverTimestamp()"
+        }
+      },
+      "required": ["userId", "keyName", "cloudProvider", "maskedKey", "status", "createdAt"]
+    },
+    "StreamingActivity": {
+      "title": "Cross-Platform Streaming Activity",
+      "description": "Streaming activity and engagement metrics across Spotify, YouTube Music, and Amazon Music",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user ID"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["SPOTIFY", "YOUTUBE_MUSIC", "AMAZON_MUSIC"],
+          "description": "Music platform source"
+        },
+        "trackTitle": {
+          "type": "string",
+          "description": "Track title"
+        },
+        "artistName": {
+          "type": "string",
+          "description": "Artist name"
+        },
+        "playlistName": {
+          "type": "string",
+          "description": "Associated playlist"
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Streamed duration in seconds"
+        },
+        "pointsEarned": {
+          "type": "integer",
+          "description": "Rewards points calculated from playback"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Activity timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp"
+        }
+      },
+      "required": ["userId", "platform", "trackTitle", "artistName", "durationSeconds", "pointsEarned", "createdAt"]
+    },
+    "RewardSummary": {
+      "title": "User Federated Reward Summary",
+      "description": "Aggregated reward balance and contribution tier",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user ID"
+        },
+        "pointsBalance": {
+          "type": "integer",
+          "description": "Current redeemable points balance"
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["BRONZE", "SILVER", "GOLD", "PLATINUM"],
+          "description": "Ecosystem contributor tier"
+        },
+        "totalEarned": {
+          "type": "integer",
+          "description": "Lifetime points earned"
+        },
+        "totalRedeemed": {
+          "type": "integer",
+          "description": "Lifetime points redeemed"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp"
+        }
+      },
+      "required": ["userId", "pointsBalance", "tier", "totalEarned", "totalRedeemed", "createdAt"]
+    },
+    "Redemption": {
+      "title": "Subscription Reward Redemption",
+      "description": "Subscriptions redeemed using federated ecosystem points",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user ID"
+        },
+        "subscriptionTitle": {
+          "type": "string",
+          "description": "Display name of subscription service"
+        },
+        "serviceName": {
+          "type": "string",
+          "enum": ["SPOTIFY_PREMIUM", "YOUTUBE_PREMIUM", "AMAZON_MUSIC_UNLIMITED", "CLOUD_CREDITS", "NETFLIX", "CUSTOM_SUB"],
+          "description": "Service identifier"
+        },
+        "pointsCost": {
+          "type": "integer",
+          "description": "Points spent"
+        },
+        "voucherCode": {
+          "type": "string",
+          "description": "Generated voucher / redemption token"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACTIVE", "REDEEMED"],
+          "description": "Redemption status"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Redemption timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp"
+        }
+      },
+      "required": ["userId", "subscriptionTitle", "serviceName", "pointsCost", "voucherCode", "status", "createdAt"]
+    },
+    "EcosystemContribution": {
+      "title": "Multi-Cloud Ecosystem Contribution",
+      "description": "Proof of contribution such as key sync verification or playlist curation",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user ID"
+        },
+        "contributionType": {
+          "type": "string",
+          "enum": ["KEY_ROTATION_AUDIT", "CROSS_CLOUD_SYNC", "PLAYLIST_CURATION", "STREAM_NODE_VERIFY"],
+          "description": "Type of ecosystem contribution"
+        },
+        "details": {
+          "type": "string",
+          "description": "Description of action performed"
+        },
+        "proofHash": {
+          "type": "string",
+          "description": "Verification hash"
+        },
+        "pointsAwarded": {
+          "type": "integer",
+          "description": "Reward points issued"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of contribution"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp"
+        }
+      },
+      "required": ["userId", "contributionType", "details", "pointsAwarded", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/api_keys/{keyId}": {
+      "schema": "#/entities/ApiKey",
+      "description": "Vault of multi-cloud API keys per user"
+    },
+    "/users/{userId}/streaming_activities/{activityId}": {
+      "schema": "#/entities/StreamingActivity",
+      "description": "Logged streaming sessions and metrics per user"
+    },
+    "/users/{userId}/rewards/{rewardId}": {
+      "schema": "#/entities/RewardSummary",
+      "description": "Reward balance and stats per user"
+    },
+    "/users/{userId}/redemptions/{redemptionId}": {
+      "schema": "#/entities/Redemption",
+      "description": "Subscription redemptions per user"
+    },
+    "/users/{userId}/contributions/{contributionId}": {
+      "schema": "#/entities/EcosystemContribution",
+      "description": "Ecosystem contribution logs per user"
+    }
+  }
+}

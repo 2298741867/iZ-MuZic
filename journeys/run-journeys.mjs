@@ -53,10 +53,27 @@ check("gradle-journeys-dsl", () => {
 });
 
 check("kotlin-telemetry-and-litert", () => {
-  const tel = path.join(ROOT, "android/app/src/main/java/com/example/telemetry/TelemetryManager.kt");
-  const ml = path.join(ROOT, "android/app/src/main/java/com/example/ml/AudioInferenceEngine.kt");
-  if (!fs.existsSync(tel) || !fs.existsSync(ml)) throw new Error("Missing TelemetryManager.kt or AudioInferenceEngine.kt");
-  return { telemetry: path.relative(ROOT, tel), litert: path.relative(ROOT, ml) };
+  const tel = path.join(ROOT, "android/app/src/main/java/com/izmuzic/app/telemetry/TelemetryManager.kt");
+  const ml = path.join(ROOT, "android/app/src/main/java/com/izmuzic/app/ml/AudioInferenceEngine.kt");
+  const crypto = path.join(ROOT, "android/app/src/main/java/com/synchrostream/app/security/CryptoUtils.kt");
+  if (!fs.existsSync(tel) || !fs.existsSync(ml) || !fs.existsSync(crypto)) {
+    throw new Error("Missing TelemetryManager.kt, AudioInferenceEngine.kt, or SynchroStream CryptoUtils.kt");
+  }
+  return {
+    telemetry: path.relative(ROOT, tel),
+    litert: path.relative(ROOT, ml),
+    synchroCrypto: path.relative(ROOT, crypto),
+  };
+});
+
+check("firestore-and-web-companion", () => {
+  const rules = path.join(ROOT, "firestore.rules");
+  const webPkg = path.join(ROOT, "web", "package.json");
+  const aiPrompt = path.join(ROOT, "AI_STUDIO_PROMPT.md");
+  if (!fs.existsSync(rules) || !fs.existsSync(webPkg) || !fs.existsSync(aiPrompt)) {
+    throw new Error("Missing firestore.rules, web/package.json, or AI_STUDIO_PROMPT.md");
+  }
+  return { rules: "firestore.rules", webApp: "web/package.json", aiStudioPrompt: "AI_STUDIO_PROMPT.md" };
 });
 
 check("terraform-stack", () => {

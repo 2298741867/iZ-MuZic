@@ -1,7 +1,7 @@
 {
   "service": "iZ-MuZic",
-  "executedAt": "2026-12-03T03:38:46.200Z",
-  "traceId": "e94864bd97a69be0bc7bd49b8e297b73",
+  "executedAt": "2026-12-16T07:33:34.962Z",
+  "traceId": "27d6f7490fbc6ffb1ecc5cac34d979f8",
   "passed": true,
   "gradleCommand": "cd android && ./gradlew :app:testJourneysTestDefaultDebugTestSuite",
   "checks": [
@@ -37,15 +37,25 @@
       "name": "kotlin-telemetry-and-litert",
       "ok": true,
       "detail": {
-        "telemetry": "android/app/src/main/java/com/example/telemetry/TelemetryManager.kt",
-        "litert": "android/app/src/main/java/com/example/ml/AudioInferenceEngine.kt"
+        "telemetry": "android/app/src/main/java/com/izmuzic/app/telemetry/TelemetryManager.kt",
+        "litert": "android/app/src/main/java/com/izmuzic/app/ml/AudioInferenceEngine.kt",
+        "synchroCrypto": "android/app/src/main/java/com/synchrostream/app/security/CryptoUtils.kt"
+      }
+    },
+    {
+      "name": "firestore-and-web-companion",
+      "ok": true,
+      "detail": {
+        "rules": "firestore.rules",
+        "webApp": "web/package.json",
+        "aiStudioPrompt": "AI_STUDIO_PROMPT.md"
       }
     },
     {
       "name": "terraform-stack",
       "ok": true,
       "detail": {
-        "terraformCli": "/home/stonewall272727/.local/bin/terraform",
+        "terraformCli": "terraform",
         "fmtCheck": "passed"
       }
     }

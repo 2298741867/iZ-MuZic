@@ -480,6 +480,9 @@ class PolluxAssistant : PolluxStreamClient {
                 combined.contains("youtube music") || combined.contains("amazon music") ||
                 combined.contains("location") || combined.contains("venue") ->
                 ProtocolTab.MUSIC to "Open Music & Location"
+            combined.contains("vault") || combined.contains("api key") || combined.contains("synchro") ||
+                combined.contains("lyria") || combined.contains("analytics") || combined.contains("aes-256") ->
+                ProtocolTab.SYNCHRO to "Open SynchroStream Vault & Studio"
             combined.contains("catalog") || combined.contains("redeem") || combined.contains("voucher") || combined.contains("perk") ->
                 ProtocolTab.CATALOG to "Open Reward Catalog"
             combined.contains("covenant") || combined.contains("gradient") || combined.contains("epoch") || combined.contains("earnings") || combined.contains("claim") ->

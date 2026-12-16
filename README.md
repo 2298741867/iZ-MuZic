@@ -1,6 +1,6 @@
-# iZ-MuZic
+# iZ-MuZic × SynchroStream (v2.0)
 
-Canonical unified repository for the **iZ-MuZic / Covenant WARP** Android application, consolidating **`iZ_Synchonicity`** (proximity music discovery & WARP+ tunnel telemetry) and **`iZ_world-music`** (AI music playback & listening location discovery), alongside architecture documentation, Journeys tests, and Terraform infrastructure.
+Canonical public unified repository for **iZ-MuZic / Covenant WARP** and **SynchroStream** — combining proximity music discovery, WARP+ tunnel telemetry, hardware-backed Multi-Cloud AES-256-GCM API Key Vaulting (`AndroidKeyStore`), Firestore-backed streaming analytics, federated subscription rewards, Lyria AI music studio, Pollux & Gemini AI assistants, and a **Google AI Studio-ready React + TypeScript Web Companion (`web/`)**.
 
 ---
 
@@ -8,109 +8,101 @@ Canonical unified repository for the **iZ-MuZic / Covenant WARP** Android applic
 
 ```mermaid
 flowchart TB
-    subgraph Android["android/ (Unified Kotlin + Jetpack Compose App)"]
+    subgraph Android["android/ (Unified Kotlin + Jetpack Compose App v2.0.0)"]
         Music["Music & Location\nMusicAiService · MusicAudioPlayer\nMusicServiceManager · ListeningLocationTracker"]
+        Synchro["SynchroStream Hub (com.synchrostream.app)\nCryptoUtils (AES-256-GCM AndroidKeyStore) · CloudVaultScreen\nStreamingAnalyticsScreen · FederatedRewardsScreen · MusicStudioScreen (Lyria)\nGeminiChatScreen · PolluxChatScreen"]
         AI["Pollux AI & On-Device ML\nPolluxAssistant · PolluxLiveSessionManager\nPolluxTaskQueue · AudioInferenceEngine (LiteRT)"]
         WARP["WARP+ Relay & Covenant Ledger\nWarpPlusExchangeEngine · TunnelDiagnosticCard\nFederatedCovenantApi · CovenantWarpDatabase (Room)"]
         Obs["Telemetry & App Check\nTelemetryManager (OpenTelemetry) · AppCheckInit"]
     end
 
-    subgraph Ecosystem["Sibling Ecosystem Repositories"]
-        Sync["Synchrostream (Private Android App)\nMulti-Cloud API Key Vault (Android Keystore AES-256-GCM)\nStreaming Analytics · Federated Rewards"]
-        Covenant["universal-ai-consciousness-covenant\nBringin' It Home UTC Listen-to-Earn API & Contracts"]
+    subgraph Web["web/ (Google AI Studio Web Companion)"]
+        WebApp["React 19 + Vite + TypeScript + @google/genai\nWeb Crypto AES-256-GCM Vault · WARP+ Relay\n0.25-mi Proximity Radar · Lyria Studio · Pollux AI"]
+    end
+
+    subgraph Cloud["Firebase & Terraform"]
+        Rules["firestore.rules + firestore.test.js\nOwner-Scoped Zero-Trust Schema Validation"]
+        TF["terraform/ · firebase.json"]
     end
 
     Music --> Obs
+    Synchro --> Rules
     AI --> Obs
     WARP --> Obs
-    Music -. "Roadmap REST / JWT sync" .-> Covenant
-    Sync -. "Companion cloud vault & analytics" .-> Ecosystem
+    WebApp --> Rules
 ```
 
 ### Repository Layout
 
 ```text
 iZ-MuZic/
-├── android/                        # Unified Kotlin / Jetpack Compose Android app (compileSdk 36, minSdk 24)
-│   ├── app/src/main/java/com/izmuzic/app/
-│   │   ├── music/                  # MusicAiService, MusicAudioPlayer, MusicServiceManager
-│   │   ├── location/               # ListeningLocationTracker (proximity & listening spot mapping)
-│   │   ├── ai/                     # PolluxAssistant, PolluxLiveSessionManager, PolluxTaskQueue
-│   │   ├── ml/                     # AudioInferenceEngine (LiteRT / TensorFlow Lite)
-│   │   ├── telemetry/              # OpenTelemetry metrics & span manager
-│   │   ├── data/                   # Room DB, FederatedCovenantApi, WarpPlusExchangeEngine
-│   │   └── ui/                     # MusicLocationScreen, TelemetryScreen, TunnelDiagnosticCard, Covenants, Catalog, Ledger
-│   ├── app/src/test/               # JUnit & Robolectric unit tests
-│   ├── app/src/journeysTest/       # Android Journeys XML test suites
-│   └── CONSOLIDATION_DIFF.md       # Exact provenance diff between iZ_world-music and iZ_Synchonicity
-├── docs/
-│   └── MUSIC_ARCHITECTURE.md       # Unified Android + Web + UTC rewards architecture
-├── journeys/                       # Node-based journey runner & reports
+├── android/                        # Unified Kotlin / Jetpack Compose Android app v2.0.0 (compileSdk 36, minSdk 24)
+│   ├── app/src/main/java/
+│   │   ├── com/izmuzic/app/        # Covenant WARP, Music/Location, Pollux Live, LiteRT, OpenTelemetry, Room DB
+│   │   └── com/synchrostream/app/  # AES-256-GCM Keystore Vault, Streaming Analytics, Federated Rewards, Lyria & Gemini Chat
+│   ├── app/src/test/               # JUnit, Robolectric, CryptoUtilsTest, VaultAndVoucherUnitTest, ApiKeyRepositoryRuleTest
+│   └── app/src/journeysTest/       # Android Journeys XML test suites
+├── web/                            # Google AI Studio-ready React 19 + Vite + TypeScript + @google/genai Web Studio
+│   ├── src/lib/                    # Web Crypto AES-256-GCM vaultCrypto.ts, rewardsEngine.ts, polluxService.ts
+│   ├── tests/                      # Vitest unit tests (AES-256-GCM parity, rewards, Lyria, Pollux)
+│   └── metadata.json               # AI Studio applet metadata
+├── AI_STUDIO_PROMPT.md             # One-paste Google AI Studio Build prompt
+├── firestore.rules                 # Zero-trust owner-scoped Firestore security rules
+├── firestore.test.js               # Node rules unit test suite
+├── firebase.json                   # Unified Firestore + Web Hosting + Emulators config
+├── journeys/                       # Node-based journey verifier & OTLP report
 ├── terraform/                      # Infrastructure-as-code definitions
 └── .github/workflows/
-    └── android-ci.yml              # GitHub Actions CI (JDK 21, Gradle 9.3.1, unit tests & assembleDebug)
+    └── android-ci.yml              # Unified CI: Android Build & Tests + Web Build & Vitest + Journeys + Terraform
 ```
 
 ---
 
-## How the Repositories Relate
+## Consolidated Upstream Projects
 
-| Repository | Role & Relationship |
+| Repository | Status |
 | --- | --- |
-| **`iZ-MuZic`** *(this repo)* | **Canonical active Android app** combining 100% of `iZ_Synchonicity` and `iZ_world-music` under `android/`, plus OpenTelemetry, LiteRT audio inference, static app shortcuts, Android Journeys, Terraform IaC, and CI. |
-| [`iZ_Synchonicity`](https://github.com/2298741867/iZ_Synchonicity) | **Legacy upstream** (strict superset of `iZ_world-music` with `TunnelDiagnosticCard`, live network probing, `ACCESS_NETWORK_STATE`, and tunnel health tests). All code now lives in `iZ-MuZic/android/`. |
-| [`iZ_world-music`](https://github.com/2298741867/iZ_world-music) | **Legacy upstream** (61/69 files byte-identical to `iZ_Synchonicity`). All music playback and location features are preserved in `iZ-MuZic/android/`. |
-| **`Synchrostream`** *(private)* | **Companion Android application** (`com.synchrostream.app`) focused on hardware-backed Multi-Cloud API Key Vaulting (`AndroidKeyStore` AES-256-GCM), Firestore-backed streaming analytics, federated subscription rewards, and Gemini/Pollux chat. Separate app codebase complementing `iZ-MuZic`. |
-| [`universal-ai-consciousness-covenant`](https://github.com/2298741867/universal-ai-consciousness-covenant) | **Protocol & backend** for Bringin' It Home UTC listen-to-earn rewards, AICP protocol, and smart contracts. |
+| **`iZ-MuZic`** *(this repo, public)* | **Canonical unified Android + Web repository** containing 100% of `iZ_Synchonicity`, `iZ_world-music`, and `Synchrostream`, plus the AI Studio web companion (`web/`). |
+| `Synchrostream` | Consolidated into `android/app/src/main/java/com/synchrostream/app/`, `android/app/src/test/java/com/synchrostream/app/`, `firestore.rules`, and `web/`. |
+| [`iZ_Synchonicity`](https://github.com/2298741867/iZ_Synchonicity) | Archived — consolidated into `android/`. |
+| [`iZ_world-music`](https://github.com/2298741867/iZ_world-music) | Archived — consolidated into `android/`. |
+| [`universal-ai-consciousness-covenant`](https://github.com/2298741867/universal-ai-consciousness-covenant) | Sibling protocol & smart-contract monorepo (`$UTC` & AICP). |
 
 ---
 
-## Setup & Build Instructions
+## Quick Start
 
-### Prerequisites
+### 1. Web Companion Studio (Local or Google AI Studio)
 
-- **JDK 21** (Temurin / OpenJDK 21 — required for AGP 9.1.1, Gradle 9.3.1, and Android SDK 36)
-- **Gradle 9.3.1** (or Android Studio Meerkat+)
-- **Android SDK 36**
+```bash
+cd web
+npm install
+npm run build
+npm test
+npm run dev
+```
 
-### 1. Configure Local Secrets (Never Commit Secrets)
+To open or remix in **Google AI Studio Build** (`https://aistudio.google.com/apps`), import `web/` or paste [AI_STUDIO_PROMPT.md](AI_STUDIO_PROMPT.md).
+
+### 2. Android App (JDK 21 + Gradle 9.3.1 + Android SDK 36)
 
 ```bash
 cd android
 cp .env.example .env
-```
 
-Provide your Google Maps Android SDK key via **`android/local.properties`** or the **`MAPS_API_KEY`** environment variable (and optionally in `android/.env` for `BuildConfig.MAPS_API_KEY`):
-
-```properties
-# android/local.properties (git-ignored)
-MAPS_API_KEY=your_google_maps_api_key
-```
-
-`android/app/build.gradle.kts` reads `MAPS_API_KEY` from `local.properties` first, then `System.getenv("MAPS_API_KEY")`, and falls back safely to an empty string `""` when unset.
-
-Download the real `google-services.json` (git-ignored) from Firebase project `tryagain-5d7c2` for package `com.izmuzic.app`:
-
-```bash
-firebase apps:sdkconfig android 1:671402798702:android:0a22d97c209f0ae70a807f --project tryagain-5d7c2 -o android/app/google-services.json
-```
-*(See `android/app/google-services.json.example` for the expected schema.)*
-
-### 2. Run Unit Tests & Build Debug APK
-
-```bash
-cd android
-
-# Generate a local debug keystore once if you don't already have android/debug.keystore:
+# Generate a local debug keystore once if needed:
 keytool -genkeypair -v -keystore debug.keystore -storepass android \
   -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
   -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
-# Run JUnit + Robolectric unit tests
-gradle testDebugUnitTest
+gradle testDebugUnitTest assembleDebug
+```
 
-# Verify full debug APK build
-gradle assembleDebug
+### 3. Journeys & Terraform Checks
+
+```bash
+node journeys/run-journeys.mjs
+terraform fmt -check -recursive terraform
 ```
 
 ---

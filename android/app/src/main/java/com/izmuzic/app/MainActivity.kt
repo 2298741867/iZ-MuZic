@@ -31,10 +31,12 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Redeem
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -92,6 +94,7 @@ import com.izmuzic.app.ui.theme.ElectricCyan
 import com.izmuzic.app.ui.theme.TextPrimary
 import com.izmuzic.app.ui.theme.TextSecondary
 import com.izmuzic.app.util.configureAppCheck
+import com.synchrostream.app.ui.screens.SynchroStreamEmbeddedHub
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -166,6 +169,12 @@ private val Destinations = listOf(
         unselectedIcon = Icons.Outlined.LibraryMusic
     ),
     NavDestination(
+        tab = ProtocolTab.SYNCHRO,
+        labelRes = R.string.nav_synchro,
+        selectedIcon = Icons.Filled.VpnKey,
+        unselectedIcon = Icons.Outlined.VpnKey
+    ),
+    NavDestination(
         tab = ProtocolTab.CATALOG,
         labelRes = R.string.nav_catalog,
         selectedIcon = Icons.Filled.Redeem,
@@ -204,6 +213,7 @@ fun CovenantWarpApp(
         when (shortcutTarget) {
             "pollux" -> viewModel.openPollux()
             "music" -> viewModel.selectTab(ProtocolTab.MUSIC)
+            "synchro" -> viewModel.selectTab(ProtocolTab.SYNCHRO)
             "covenants" -> viewModel.selectTab(ProtocolTab.COVENANTS)
             "telemetry" -> viewModel.selectTab(ProtocolTab.TELEMETRY)
         }
@@ -508,6 +518,8 @@ fun CovenantWarpApp(
                                     },
                                     onClearError = viewModel::clearMusicError
                                 )
+
+                                ProtocolTab.SYNCHRO -> SynchroStreamEmbeddedHub()
 
                                 ProtocolTab.CATALOG -> CatalogScreen(
                                     operator = uiState.operator,
