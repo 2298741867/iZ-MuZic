@@ -936,6 +936,29 @@ export async function handleRequest(request, env, options = {}) {
     return new Response(null, { status: 204, headers: buildCorsHeaders(request) });
   }
 
+  if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/") {
+    return jsonResponse(
+      {
+        ok: true,
+        service: "iz-muzic-rewards",
+        tier: "cloudflare-workers-d1-free",
+        endpoints: [
+          "GET /health",
+          "GET /api/rewards/state",
+          "POST /api/rewards/contributions",
+          "POST /api/rewards/redemptions",
+          "GET /api/rewards/streams",
+          "POST /api/rewards/streams",
+          "GET /api/vault/keys",
+          "PUT|PATCH|DELETE /api/vault/keys/:keyId",
+        ],
+        auth: "Authorization: Bearer <Firebase ID token>",
+      },
+      200,
+      request
+    );
+  }
+
   if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/health") {
     return jsonResponse(
       {

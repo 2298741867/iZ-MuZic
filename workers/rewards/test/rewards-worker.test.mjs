@@ -110,6 +110,12 @@ async function signJwt(overrides = {}, kid = KEY_ID) {
 }
 
 test("GET /health returns 200 without auth", async () => {
+  const rootRes = await handleRequest(new Request("https://rewards.example/"), {});
+  assert.equal(rootRes.status, 200);
+  const rootBody = await rootRes.json();
+  assert.equal(rootBody.ok, true);
+  assert.ok(Array.isArray(rootBody.endpoints));
+
   const res = await handleRequest(new Request("https://rewards.example/health"), {});
   assert.equal(res.status, 200);
   const body = await res.json();
