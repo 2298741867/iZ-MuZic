@@ -36,17 +36,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.catch
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,7 +90,7 @@ fun StreamingAnalyticsScreen(
     val context = LocalContext.current
     val streamingRepo = remember { StreamingRepository(context) }
     val rewardsRepo = remember { RewardsRepository(context) }
-    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val isGuest = userId == "guest_preview_user"
     val guestDefaultActivities = remember {
@@ -98,11 +101,25 @@ fun StreamingAnalyticsScreen(
         )
     }
 
-    val activities by if (isGuest) {
-        remember { mutableStateOf(guestDefaultActivities) }
-    } else {
-        streamingRepo.observeActivities(userId).collectAsState(initial = emptyList())
+    var liveActivities by remember(userId) { mutableStateOf<List<StreamingActivityEntity>>(emptyList()) }
+    var isActivitiesLoaded by remember(userId) { mutableStateOf(false) }
+    var hasAttemptedSeed by remember(userId) { mutableStateOf(false) }
+
+    LaunchedEffect(userId, isGuest) {
+        if (isGuest) return@LaunchedEffect
+        streamingRepo.observeActivities(userId)
+            .catch { err ->
+                snackbarHostState.showSnackbar(
+                    "Unable to load streams: ${err.localizedMessage ?: "permission denied"}"
+                )
+            }
+            .collect { list ->
+                liveActivities = list
+                isActivitiesLoaded = true
+            }
     }
+
+    val activities = if (isGuest) guestDefaultActivities else liveActivities
 
     val playlistPresets = remember {
         listOf(
@@ -118,36 +135,43 @@ fun StreamingAnalyticsScreen(
     var playProgress by remember { mutableFloatStateOf(0f) }
     var streamSecondsCounter by remember { mutableIntStateOf(0) }
 
-    // Seed default stream events if empty and authenticated
-    LaunchedEffect(activities.isEmpty(), isGuest) {
-        if (!isGuest && activities.isEmpty()) {
-            streamingRepo.logStreamingSession(
-                userId = userId,
-                platform = "SPOTIFY",
-                trackTitle = "Midnight Horizon",
-                artistName = "HyperDrive",
-                playlistName = "Cyber Sonic Waves",
-                durationSeconds = 240,
-                pointsEarned = 15
+    // Seed default stream events once after the initial Firestore snapshot reports empty.
+    // pointsEarned MUST be 0 under server-only Firestore rules; rewards are awarded server-side.
+    LaunchedEffect(isActivitiesLoaded, liveActivities.isEmpty(), isGuest, userId) {
+        if (!isGuest && isActivitiesLoaded && !hasAttemptedSeed && liveActivities.isEmpty()) {
+            hasAttemptedSeed = true
+            val seedResults = listOf(
+                streamingRepo.logStreamingSession(
+                    userId = userId,
+                    platform = "SPOTIFY",
+                    trackTitle = "Midnight Horizon",
+                    artistName = "HyperDrive",
+                    playlistName = "Cyber Sonic Waves",
+                    durationSeconds = 240,
+                    pointsEarned = 0L
+                ),
+                streamingRepo.logStreamingSession(
+                    userId = userId,
+                    platform = "YOUTUBE_MUSIC",
+                    trackTitle = "Decentralized Groove",
+                    artistName = "CloudBeat",
+                    playlistName = "Federated Beats",
+                    durationSeconds = 180,
+                    pointsEarned = 0L
+                ),
+                streamingRepo.logStreamingSession(
+                    userId = userId,
+                    platform = "AMAZON_MUSIC",
+                    trackTitle = "Atmospheric Echoes",
+                    artistName = "SynthWave Labs",
+                    playlistName = "Cosmic Synth Lab",
+                    durationSeconds = 210,
+                    pointsEarned = 0L
+                )
             )
-            streamingRepo.logStreamingSession(
-                userId = userId,
-                platform = "YOUTUBE_MUSIC",
-                trackTitle = "Decentralized Groove",
-                artistName = "CloudBeat",
-                playlistName = "Federated Beats",
-                durationSeconds = 180,
-                pointsEarned = 12
-            )
-            streamingRepo.logStreamingSession(
-                userId = userId,
-                platform = "AMAZON_MUSIC",
-                trackTitle = "Atmospheric Echoes",
-                artistName = "SynthWave Labs",
-                playlistName = "Cosmic Synth Lab",
-                durationSeconds = 210,
-                pointsEarned = 14
-            )
+            seedResults.firstOrNull { it.isFailure }?.exceptionOrNull()?.let { err ->
+                snackbarHostState.showSnackbar("Unable to seed stream log: ${err.localizedMessage ?: "error"}")
+            }
         }
     }
 
@@ -157,26 +181,42 @@ fun StreamingAnalyticsScreen(
             while (isPlaying) {
                 delay(1000)
                 streamSecondsCounter++
-                playProgress = (streamSecondsCounter % selectedPreset.durationSeconds).toFloat() / selectedPreset.durationSeconds
+                val safeDuration = selectedPreset.durationSeconds.coerceAtLeast(1L)
+                playProgress = (streamSecondsCounter % safeDuration).toFloat() / safeDuration
 
-                // Award points every 15 seconds of simulated listening if authenticated
+                // Log append-only telemetry (pointsEarned=0) every 15s; award points only via backend.
                 if (!isGuest && streamSecondsCounter > 0 && streamSecondsCounter % 15 == 0) {
-                    val points = 5L
-                    streamingRepo.logStreamingSession(
+                    val logResult = streamingRepo.logStreamingSession(
                         userId = userId,
                         platform = selectedPreset.platform,
                         trackTitle = selectedPreset.track,
                         artistName = selectedPreset.artist,
                         playlistName = selectedPreset.name,
                         durationSeconds = 15,
-                        pointsEarned = points
+                        pointsEarned = 0L
                     )
-                    rewardsRepo.recordContribution(
-                        userId = userId,
-                        contributionType = "STREAM_NODE_VERIFY",
-                        details = "Listening stream proof on ${selectedPreset.platform}",
-                        pointsAwarded = points
-                    )
+                    logResult.onFailure { err ->
+                        snackbarHostState.showSnackbar(
+                            "Stream log failed: ${err.localizedMessage ?: "error"}"
+                        )
+                    }
+                    if (rewardsRepo.isBackendConfigured()) {
+                        rewardsRepo.logVerifiedStream(
+                            platform = selectedPreset.platform,
+                            trackTitle = selectedPreset.track,
+                            artistName = selectedPreset.artist,
+                            playlistName = selectedPreset.name,
+                            durationSeconds = 15
+                        ).onSuccess { earned ->
+                            if (earned > 0L) {
+                                snackbarHostState.showSnackbar("Verified stream earned +$earned pts!")
+                            }
+                        }.onFailure { err ->
+                            snackbarHostState.showSnackbar(
+                                "Reward sync failed: ${err.localizedMessage ?: "error"}"
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -184,7 +224,7 @@ fun StreamingAnalyticsScreen(
 
     // Metric Calculations
     val totalSeconds = activities.sumOf { it.durationSeconds }
-    val totalHours = String.format("%.1f", totalSeconds / 3600.0)
+    val totalHours = String.format(Locale.US, "%.1f", totalSeconds / 3600.0)
     val totalPointsEarned = activities.sumOf { it.pointsEarned }
 
     val spotifyCount = activities.count { it.platform.equals("SPOTIFY", ignoreCase = true) }
@@ -196,10 +236,15 @@ fun StreamingAnalyticsScreen(
     val ytPercent = (ytCount * 100) / totalTracks
     val amznPercent = (amznCount * 100) / totalTracks
 
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = DarkBackground
+    ) { innerPadding ->
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
+            .padding(innerPadding)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -498,6 +543,7 @@ fun StreamingAnalyticsScreen(
         item {
             Spacer(modifier = Modifier.height(80.dp))
         }
+    }
     }
 }
 

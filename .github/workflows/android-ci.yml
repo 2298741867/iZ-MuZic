@@ -81,6 +81,21 @@ jobs:
       - name: Run Journeys verification
         run: node journeys/run-journeys.mjs
 
+  rewards-worker:
+    name: Rewards Worker Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run rewards Worker unit tests
+        run: node --test workers/rewards/test/rewards-worker.test.mjs
+
   terraform-validate:
     name: Terraform Format & Validate
     runs-on: ubuntu-latest

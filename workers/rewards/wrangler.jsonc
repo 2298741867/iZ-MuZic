@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "iz-muzic-rewards",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    "FIREBASE_PROJECT_ID": "gen-lang-client-0106820800"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "iz-muzic-rewards-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+    }
+  ]
+}

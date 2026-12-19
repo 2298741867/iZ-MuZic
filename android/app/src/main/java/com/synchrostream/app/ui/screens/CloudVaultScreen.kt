@@ -49,12 +49,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.catch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,20 +96,35 @@ fun CloudVaultScreen(
         )
     }
 
-    val apiKeys by if (isGuest) {
-        remember { mutableStateOf(guestDefaultKeys) }
-    } else {
-        repository.observeApiKeys(userId).collectAsState(initial = emptyList())
+    var liveApiKeys by remember(userId) { mutableStateOf<List<ApiKeyEntity>>(emptyList()) }
+    var isKeysLoaded by remember(userId) { mutableStateOf(false) }
+    var hasAttemptedSeed by remember(userId) { mutableStateOf(false) }
+
+    LaunchedEffect(userId, isGuest) {
+        if (isGuest) return@LaunchedEffect
+        repository.observeApiKeys(userId)
+            .catch { err ->
+                snackbarHostState.showSnackbar(
+                    "Unable to load vault keys: ${err.localizedMessage ?: "permission denied"}"
+                )
+            }
+            .collect { keys ->
+                liveApiKeys = keys
+                isKeysLoaded = true
+            }
     }
+
+    val apiKeys = if (isGuest) guestDefaultKeys else liveApiKeys
 
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedProviderFilter by remember { mutableStateOf("ALL") }
     var revealedKeyId by remember { mutableStateOf<String?>(null) }
     var decryptedKeyString by remember { mutableStateOf<String?>(null) }
 
-    // Seed default keys if empty and authenticated
-    LaunchedEffect(apiKeys.isEmpty(), isGuest) {
-        if (!isGuest && apiKeys.isEmpty()) {
+    // Seed default keys once after the initial Firestore snapshot reports empty.
+    LaunchedEffect(isKeysLoaded, liveApiKeys.isEmpty(), isGuest, userId) {
+        if (!isGuest && isKeysLoaded && !hasAttemptedSeed && liveApiKeys.isEmpty()) {
+            hasAttemptedSeed = true
             repository.addApiKey(
                 userId = userId,
                 keyName = "AWS S3 Sync Vault",
@@ -318,19 +333,43 @@ fun CloudVaultScreen(
                             }
                         },
                         onRotate = {
-                            scope.launch {
-                                val result = repository.rotateApiKey(userId, apiKey)
-                                if (result.isSuccess) {
-                                    snackbarHostState.showSnackbar("Key '${apiKey.keyName}' successfully rotated")
-                                } else {
-                                    snackbarHostState.showSnackbar("Rotation failed: ${result.exceptionOrNull()?.localizedMessage}")
+                            if (isGuest) {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Sign in with Google to rotate vault keys.")
+                                }
+                            } else {
+                                scope.launch {
+                                    val result = repository.rotateApiKey(userId, apiKey)
+                                    if (result.isSuccess) {
+                                        if (revealedKeyId == apiKey.id) {
+                                            revealedKeyId = null
+                                            decryptedKeyString = null
+                                        }
+                                        snackbarHostState.showSnackbar("Key '${apiKey.keyName}' successfully rotated")
+                                    } else {
+                                        snackbarHostState.showSnackbar("Rotation failed: ${result.exceptionOrNull()?.localizedMessage ?: "error"}")
+                                    }
                                 }
                             }
                         },
                         onRevoke = {
-                            scope.launch {
-                                repository.revokeApiKey(userId, apiKey.id)
-                                snackbarHostState.showSnackbar("Key '${apiKey.keyName}' marked as REVOKED")
+                            if (isGuest) {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Sign in with Google to revoke vault keys.")
+                                }
+                            } else {
+                                scope.launch {
+                                    val result = repository.revokeApiKey(userId, apiKey.id)
+                                    if (result.isSuccess) {
+                                        if (revealedKeyId == apiKey.id) {
+                                            revealedKeyId = null
+                                            decryptedKeyString = null
+                                        }
+                                        snackbarHostState.showSnackbar("Key '${apiKey.keyName}' marked as REVOKED")
+                                    } else {
+                                        snackbarHostState.showSnackbar("Revoke failed: ${result.exceptionOrNull()?.localizedMessage ?: "error"}")
+                                    }
+                                }
                             }
                         }
                     )
@@ -347,20 +386,27 @@ fun CloudVaultScreen(
             AddApiKeyDialog(
                 onDismiss = { showAddDialog = false },
                 onAdd = { name, provider, key, policy ->
-                    scope.launch {
-                        val res = repository.addApiKey(
-                            userId = userId,
-                            keyName = name,
-                            cloudProvider = provider,
-                            rawKey = key,
-                            accessPolicy = policy
-                        )
-                        if (res.isSuccess) {
-                            snackbarHostState.showSnackbar("API key added and encrypted in vault.")
-                        } else {
-                            snackbarHostState.showSnackbar("Error adding key: ${res.exceptionOrNull()?.localizedMessage}")
+                    if (isGuest) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Sign in with Google to save encrypted keys to the vault.")
                         }
                         showAddDialog = false
+                    } else {
+                        scope.launch {
+                            val res = repository.addApiKey(
+                                userId = userId,
+                                keyName = name,
+                                cloudProvider = provider,
+                                rawKey = key,
+                                accessPolicy = policy
+                            )
+                            if (res.isSuccess) {
+                                snackbarHostState.showSnackbar("API key added and encrypted in vault.")
+                            } else {
+                                snackbarHostState.showSnackbar("Error adding key: ${res.exceptionOrNull()?.localizedMessage ?: "error"}")
+                            }
+                            showAddDialog = false
+                        }
                     }
                 }
             )
@@ -508,8 +554,10 @@ private fun ApiKeyCard(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
 
+                val isRevoked = apiKey.status == "REVOKED"
                 Button(
                     onClick = onRotate,
+                    enabled = !isRevoked,
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricIndigo),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.testTag("rotate_key_btn")
@@ -520,7 +568,7 @@ private fun ApiKeyCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Rotate Now", fontSize = 13.sp)
+                    Text(if (isRevoked) "Revoked" else "Rotate Now", fontSize = 13.sp)
                 }
             }
         }
@@ -540,6 +588,9 @@ private fun AddApiKeyDialog(
     val providers = listOf("AWS", "GCP", "AZURE", "CLOUDFLARE", "ORACLE", "OTHER")
     val policies = listOf("READ_ONLY", "READ_WRITE_STORAGE", "COMPUTE_DEPLOY", "FULL_ADMIN")
 
+    val trimmedName = name.trim()
+    val isNameTooLong = trimmedName.length > 100
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Vault New Multi-Cloud API Key") },
@@ -550,6 +601,12 @@ private fun AddApiKeyDialog(
                     onValueChange = { name = it },
                     label = { Text("Key Label / Service Name") },
                     singleLine = true,
+                    isError = isNameTooLong,
+                    supportingText = if (isNameTooLong) {
+                        { Text("Key label must be 100 characters or fewer (${trimmedName.length}/100)") }
+                    } else {
+                        null
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -614,11 +671,11 @@ private fun AddApiKeyDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (name.isNotBlank() && rawKey.isNotBlank()) {
-                        onAdd(name, selectedProvider, rawKey, policy)
+                    if (trimmedName.isNotEmpty() && !isNameTooLong && rawKey.isNotBlank()) {
+                        onAdd(trimmedName, selectedProvider, rawKey, policy)
                     }
                 },
-                enabled = name.isNotBlank() && rawKey.isNotBlank(),
+                enabled = trimmedName.isNotEmpty() && !isNameTooLong && rawKey.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black)
             ) {
                 Text("Encrypt & Vault")

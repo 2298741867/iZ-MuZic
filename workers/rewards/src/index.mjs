@@ -1,0 +1,674 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Izzuddin Stonewall Slaton (with Gemini)
+// Zero-dependency $0 Cloudflare Workers + D1 backend for iZ-MuZic x SynchroStream
+// Server-authoritative rewards, contributions, verified streams, and redemptions.
+
+const GOOGLE_JWKS_URL =
+  "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+
+const ALLOWED_ORIGINS = new Set([
+  "https://2298741867.github.io",
+  "https://music.izzianity27.org",
+  "http://127.0.0.1:5174",
+  "http://localhost:5174",
+]);
+
+const CONTRIBUTION_POINTS = Object.freeze({
+  KEY_ROTATION_AUDIT: 50,
+  CROSS_CLOUD_SYNC: 75,
+  PLAYLIST_CURATION: 30,
+  STREAM_NODE_VERIFY: 5,
+});
+
+const REDEMPTION_CATALOG = Object.freeze({
+  SPOTIFY_PREMIUM: Object.freeze({
+    title: "Spotify Premium (1-Month Pass)",
+    pointsCost: 300,
+    prefix: "SPOT",
+  }),
+  YOUTUBE_PREMIUM: Object.freeze({
+    title: "YouTube Premium (1-Month Pass)",
+    pointsCost: 350,
+    prefix: "YTP",
+  }),
+  AMAZON_MUSIC_UNLIMITED: Object.freeze({
+    title: "Amazon Music Unlimited (1-Month)",
+    pointsCost: 300,
+    prefix: "AMZN",
+  }),
+  CLOUD_CREDITS: Object.freeze({
+    title: "Cloud Compute Voucher ($10)",
+    pointsCost: 200,
+    prefix: "CLD",
+  }),
+  NETFLIX: Object.freeze({
+    title: "Netflix Standard (1-Month Pass)",
+    pointsCost: 500,
+    prefix: "NFLX",
+  }),
+});
+
+const ALLOWED_PLATFORMS = new Set(["SPOTIFY", "YOUTUBE_MUSIC", "AMAZON_MUSIC"]);
+const VOUCHER_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const STREAM_REWARD_MIN_SECONDS = 15;
+const STREAM_REWARD_COOLDOWN_MS = 10_000;
+const CONTRIBUTION_COOLDOWN_MS = 3_000;
+const DEFAULT_MAX_BODY_BYTES = 16_384;
+
+const jwksCache = {
+  keys: null,
+  expiresAtMs: 0,
+};
+
+export function calculateTier(totalEarned) {
+  if (totalEarned >= 5000) return "PLATINUM";
+  if (totalEarned >= 2000) return "GOLD";
+  if (totalEarned >= 750) return "SILVER";
+  return "BRONZE";
+}
+
+function buildCorsHeaders(request) {
+  const origin = request.headers.get("Origin");
+  const headers = {
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin",
+  };
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+function jsonResponse(body, status, request) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+      ...buildCorsHeaders(request),
+    },
+  });
+}
+
+function base64UrlToBytes(input) {
+  if (typeof input !== "string" || !/^[A-Za-z0-9\-_]+$/.test(input)) {
+    throw new Error("Invalid base64url segment");
+  }
+  const padded = input + "=".repeat((4 - (input.length % 4)) % 4);
+  const base64 = padded.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function decodeJsonSegment(segment) {
+  return JSON.parse(new TextDecoder().decode(base64UrlToBytes(segment)));
+}
+
+function parseMaxAgeMs(cacheControl) {
+  if (!cacheControl) return 3_600_000;
+  const match = /max-age=(\d+)/i.exec(cacheControl);
+  if (!match) return 3_600_000;
+  const seconds = Number(match[1]);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 86_400_000) : 3_600_000;
+}
+
+async function fetchGoogleJwks(nowMs, jwksFetcher, forceRefresh = false) {
+  if (!jwksFetcher && !forceRefresh && jwksCache.keys && nowMs < jwksCache.expiresAtMs) {
+    return jwksCache.keys;
+  }
+  const res = await (jwksFetcher || fetch)(GOOGLE_JWKS_URL);
+  if (!res.ok) {
+    throw new Error(`Failed to load Firebase JWKS (HTTP ${res.status})`);
+  }
+  const payload = await res.json();
+  if (!payload || !Array.isArray(payload.keys)) {
+    throw new Error("Malformed Firebase JWKS response");
+  }
+  if (!jwksFetcher) {
+    jwksCache.keys = payload.keys;
+    jwksCache.expiresAtMs = nowMs + parseMaxAgeMs(res.headers.get("Cache-Control"));
+  }
+  return payload.keys;
+}
+
+export async function verifyFirebaseIdToken(token, projectId, options = {}) {
+  const nowMs = options.nowMs ?? Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  if (!projectId || typeof projectId !== "string") {
+    throw new Error("FIREBASE_PROJECT_ID is not configured");
+  }
+  if (typeof token !== "string" || !token.trim()) {
+    throw new Error("Missing bearer token");
+  }
+  const parts = token.trim().split(".");
+  if (parts.length !== 3) {
+    throw new Error("Malformed JWT");
+  }
+
+  const header = decodeJsonSegment(parts[0]);
+  const payload = decodeJsonSegment(parts[1]);
+  if (header?.alg !== "RS256" || typeof header?.kid !== "string" || !header.kid) {
+    throw new Error("Unsupported JWT algorithm or missing key ID");
+  }
+
+  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
+  if (payload?.iss !== expectedIssuer) {
+    throw new Error("Invalid token issuer");
+  }
+  if (payload?.aud !== projectId) {
+    throw new Error("Invalid token audience");
+  }
+  if (typeof payload?.sub !== "string" || payload.sub.length < 1 || payload.sub.length > 128) {
+    throw new Error("Invalid token subject");
+  }
+  if (!Number.isFinite(payload?.exp) || payload.exp <= nowSec) {
+    throw new Error("Token expired");
+  }
+  if (!Number.isFinite(payload?.iat) || payload.iat > nowSec + 60) {
+    throw new Error("Token issued in the future");
+  }
+
+  let keys = await fetchGoogleJwks(nowMs, options.jwksFetcher, false);
+  let jwk = keys.find((k) => k && k.kid === header.kid && k.kty === "RSA");
+  if (!jwk && !options.jwksFetcher) {
+    keys = await fetchGoogleJwks(nowMs, options.jwksFetcher, true);
+    jwk = keys.find((k) => k && k.kid === header.kid && k.kty === "RSA");
+  }
+  if (!jwk) {
+    throw new Error("Signing key not found in JWKS");
+  }
+
+  const cryptoKey = await crypto.subtle.importKey(
+    "jwk",
+    jwk,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+  const signatureBytes = base64UrlToBytes(parts[2]);
+  const signingInput = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+  const valid = await crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5",
+    cryptoKey,
+    signatureBytes,
+    signingInput
+  );
+  if (!valid) {
+    throw new Error("Invalid token signature");
+  }
+
+  return { uid: payload.sub, email: typeof payload.email === "string" ? payload.email : null };
+}
+
+function generateId(prefix) {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${prefix}_${hex}`;
+}
+
+function generateVoucherCode(prefix) {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  let suffix = "";
+  for (let i = 0; i < bytes.length; i++) {
+    suffix += VOUCHER_ALPHABET[bytes[i] % VOUCHER_ALPHABET.length];
+  }
+  return `${prefix}-${suffix}`;
+}
+
+async function calculateProofHash(data) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 16);
+}
+
+async function readJsonBody(request) {
+  const raw = await request.text();
+  if (raw.length > DEFAULT_MAX_BODY_BYTES) {
+    throw Object.assign(new Error("Request body too large"), { status: 413 });
+  }
+  if (!raw.trim()) {
+    throw Object.assign(new Error("Request body must be valid JSON"), { status: 400 });
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("JSON body must be an object");
+    }
+    return parsed;
+  } catch {
+    throw Object.assign(new Error("Request body must be valid JSON"), { status: 400 });
+  }
+}
+
+function mapSummaryRow(userId, row) {
+  if (!row) {
+    return {
+      id: "summary",
+      userId,
+      pointsBalance: 0,
+      tier: "BRONZE",
+      totalEarned: 0,
+      totalRedeemed: 0,
+      createdAtMs: 0,
+      updatedAtMs: 0,
+    };
+  }
+  return {
+    id: "summary",
+    userId: row.user_id,
+    pointsBalance: row.points_balance,
+    tier: row.tier,
+    totalEarned: row.total_earned,
+    totalRedeemed: row.total_redeemed,
+    createdAtMs: row.created_at_ms,
+    updatedAtMs: row.updated_at_ms,
+  };
+}
+
+function mapContributionRow(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    contributionType: row.contribution_type,
+    details: row.details,
+    proofHash: row.proof_hash,
+    pointsAwarded: row.points_awarded,
+    createdAtMs: row.created_at_ms,
+    updatedAtMs: row.updated_at_ms,
+  };
+}
+
+function mapRedemptionRow(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    subscriptionTitle: row.subscription_title,
+    serviceName: row.service_name,
+    pointsCost: row.points_cost,
+    voucherCode: row.voucher_code,
+    status: row.status,
+    createdAtMs: row.created_at_ms,
+    updatedAtMs: row.updated_at_ms,
+  };
+}
+
+async function getSummary(db, userId) {
+  const row = await db
+    .prepare(
+      "SELECT user_id, points_balance, tier, total_earned, total_redeemed, created_at_ms, updated_at_ms FROM reward_summaries WHERE user_id = ?"
+    )
+    .bind(userId)
+    .first();
+  return mapSummaryRow(userId, row);
+}
+
+async function creditUserPoints(db, userId, contributionType, details, pointsAwarded, nowMs) {
+  const id = generateId("contrib");
+  const proofHash = await calculateProofHash(`${userId}|${contributionType}|${id}|${nowMs}`);
+
+  // Atomic batch: insert contribution and upsert reward summary with server-computed tier.
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO contributions
+          (id, user_id, contribution_type, details, proof_hash, points_awarded, created_at_ms, updated_at_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(id, userId, contributionType, details, proofHash, pointsAwarded, nowMs, nowMs),
+    db
+      .prepare(
+        `INSERT INTO reward_summaries
+          (user_id, points_balance, tier, total_earned, total_redeemed, created_at_ms, updated_at_ms)
+         VALUES (?, ?, ?, ?, 0, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           points_balance = reward_summaries.points_balance + excluded.points_balance,
+           total_earned = reward_summaries.total_earned + excluded.total_earned,
+           tier = CASE
+             WHEN (reward_summaries.total_earned + excluded.total_earned) >= 5000 THEN 'PLATINUM'
+             WHEN (reward_summaries.total_earned + excluded.total_earned) >= 2000 THEN 'GOLD'
+             WHEN (reward_summaries.total_earned + excluded.total_earned) >= 750 THEN 'SILVER'
+             ELSE 'BRONZE'
+           END,
+           updated_at_ms = excluded.updated_at_ms`
+      )
+      .bind(userId, pointsAwarded, calculateTier(pointsAwarded), pointsAwarded, nowMs, nowMs),
+  ]);
+
+  const summary = await getSummary(db, userId);
+  return {
+    contribution: {
+      id,
+      userId,
+      contributionType,
+      details,
+      proofHash,
+      pointsAwarded,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    },
+    summary,
+  };
+}
+
+async function handleGetState(db, userId, request) {
+  const [summaryRow, redemptionsRes, contributionsRes] = await Promise.all([
+    db
+      .prepare(
+        "SELECT user_id, points_balance, tier, total_earned, total_redeemed, created_at_ms, updated_at_ms FROM reward_summaries WHERE user_id = ?"
+      )
+      .bind(userId)
+      .first(),
+    db
+      .prepare(
+        "SELECT id, user_id, subscription_title, service_name, points_cost, voucher_code, status, created_at_ms, updated_at_ms FROM redemptions WHERE user_id = ? ORDER BY created_at_ms DESC LIMIT 50"
+      )
+      .bind(userId)
+      .all(),
+    db
+      .prepare(
+        "SELECT id, user_id, contribution_type, details, proof_hash, points_awarded, created_at_ms, updated_at_ms FROM contributions WHERE user_id = ? ORDER BY created_at_ms DESC LIMIT 50"
+      )
+      .bind(userId)
+      .all(),
+  ]);
+
+  return jsonResponse(
+    {
+      summary: mapSummaryRow(userId, summaryRow),
+      redemptions: (redemptionsRes.results || []).map(mapRedemptionRow),
+      contributions: (contributionsRes.results || []).map(mapContributionRow),
+    },
+    200,
+    request
+  );
+}
+
+async function handleContribution(db, userId, request, nowMs) {
+  const body = await readJsonBody(request);
+  const contributionType =
+    typeof body.contributionType === "string" ? body.contributionType.trim().toUpperCase() : "";
+  const pointsAwarded = CONTRIBUTION_POINTS[contributionType];
+  if (!pointsAwarded) {
+    return jsonResponse({ error: "Unsupported contributionType" }, 400, request);
+  }
+  const details = typeof body.details === "string" ? body.details.trim() : "";
+  if (details.length < 1 || details.length > 500) {
+    return jsonResponse({ error: "details must be between 1 and 500 characters" }, 400, request);
+  }
+
+  // Basic per-user cooldown to prevent rapid automated farming on free tier.
+  const latest = await db
+    .prepare(
+      "SELECT created_at_ms FROM contributions WHERE user_id = ? AND contribution_type = ? ORDER BY created_at_ms DESC LIMIT 1"
+    )
+    .bind(userId, contributionType)
+    .first();
+  if (latest && nowMs - latest.created_at_ms < CONTRIBUTION_COOLDOWN_MS) {
+    return jsonResponse(
+      { error: "Please wait a moment before recording another identical contribution." },
+      429,
+      request
+    );
+  }
+
+  const result = await creditUserPoints(db, userId, contributionType, details, pointsAwarded, nowMs);
+  return jsonResponse(
+    {
+      id: result.contribution.id,
+      contribution: result.contribution,
+      summary: result.summary,
+    },
+    201,
+    request
+  );
+}
+
+async function handleStream(db, userId, request, nowMs) {
+  const body = await readJsonBody(request);
+  const platform = typeof body.platform === "string" ? body.platform.trim().toUpperCase() : "";
+  if (!ALLOWED_PLATFORMS.has(platform)) {
+    return jsonResponse({ error: "Invalid platform" }, 400, request);
+  }
+  const trackTitle = typeof body.trackTitle === "string" ? body.trackTitle.trim() : "";
+  const artistName = typeof body.artistName === "string" ? body.artistName.trim() : "";
+  const playlistName = typeof body.playlistName === "string" ? body.playlistName.trim() : "";
+  const durationSeconds = body.durationSeconds;
+
+  if (trackTitle.length < 1 || trackTitle.length > 200) {
+    return jsonResponse({ error: "trackTitle must be 1..200 characters" }, 400, request);
+  }
+  if (artistName.length < 1 || artistName.length > 200) {
+    return jsonResponse({ error: "artistName must be 1..200 characters" }, 400, request);
+  }
+  if (playlistName.length > 200) {
+    return jsonResponse({ error: "playlistName must be <= 200 characters" }, 400, request);
+  }
+  if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 86400) {
+    return jsonResponse({ error: "durationSeconds must be an integer between 1 and 86400" }, 400, request);
+  }
+
+  let pointsEarned = 0;
+  if (durationSeconds >= STREAM_REWARD_MIN_SECONDS) {
+    const latest = await db
+      .prepare(
+        "SELECT created_at_ms FROM stream_events WHERE user_id = ? AND points_earned > 0 ORDER BY created_at_ms DESC LIMIT 1"
+      )
+      .bind(userId)
+      .first();
+    if (!latest || nowMs - latest.created_at_ms >= STREAM_REWARD_COOLDOWN_MS) {
+      pointsEarned = CONTRIBUTION_POINTS.STREAM_NODE_VERIFY;
+    }
+  }
+
+  const streamId = generateId("stream");
+  const streamInsert = db
+    .prepare(
+      `INSERT INTO stream_events
+        (id, user_id, platform, track_title, artist_name, playlist_name, duration_seconds, points_earned, created_at_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      streamId,
+      userId,
+      platform,
+      trackTitle,
+      artistName,
+      playlistName,
+      durationSeconds,
+      pointsEarned,
+      nowMs
+    );
+
+  if (pointsEarned > 0) {
+    const contribId = generateId("contrib");
+    const details = `Verified stream proof on ${platform}: ${trackTitle}`.slice(0, 500);
+    const proofHash = await calculateProofHash(`${userId}|STREAM_NODE_VERIFY|${contribId}|${nowMs}`);
+    await db.batch([
+      streamInsert,
+      db
+        .prepare(
+          `INSERT INTO contributions
+            (id, user_id, contribution_type, details, proof_hash, points_awarded, created_at_ms, updated_at_ms)
+           VALUES (?, ?, 'STREAM_NODE_VERIFY', ?, ?, ?, ?, ?)`
+        )
+        .bind(contribId, userId, details, proofHash, pointsEarned, nowMs, nowMs),
+      db
+        .prepare(
+          `INSERT INTO reward_summaries
+            (user_id, points_balance, tier, total_earned, total_redeemed, created_at_ms, updated_at_ms)
+           VALUES (?, ?, ?, ?, 0, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             points_balance = reward_summaries.points_balance + excluded.points_balance,
+             total_earned = reward_summaries.total_earned + excluded.total_earned,
+             tier = CASE
+               WHEN (reward_summaries.total_earned + excluded.total_earned) >= 5000 THEN 'PLATINUM'
+               WHEN (reward_summaries.total_earned + excluded.total_earned) >= 2000 THEN 'GOLD'
+               WHEN (reward_summaries.total_earned + excluded.total_earned) >= 750 THEN 'SILVER'
+               ELSE 'BRONZE'
+             END,
+             updated_at_ms = excluded.updated_at_ms`
+        )
+        .bind(userId, pointsEarned, calculateTier(pointsEarned), pointsEarned, nowMs, nowMs),
+    ]);
+  } else {
+    await streamInsert.run();
+  }
+
+  const summary = await getSummary(db, userId);
+  return jsonResponse({ id: streamId, pointsEarned, summary }, 201, request);
+}
+
+async function handleRedemption(db, userId, request, nowMs) {
+  const body = await readJsonBody(request);
+  const serviceName =
+    typeof body.serviceName === "string" ? body.serviceName.trim().toUpperCase() : "";
+  const catalogEntry = REDEMPTION_CATALOG[serviceName];
+  if (!catalogEntry) {
+    return jsonResponse({ error: "Unsupported serviceName" }, 400, request);
+  }
+
+  const redemptionId = generateId("red");
+  const voucherCode = generateVoucherCode(catalogEntry.prefix);
+
+  // Atomic debit + guarded redemption insert prevents concurrent double-spend.
+  const [, insertResult] = await db.batch([
+    db
+      .prepare(
+        `UPDATE reward_summaries
+         SET points_balance = points_balance - ?,
+             total_redeemed = total_redeemed + ?,
+             updated_at_ms = ?
+         WHERE user_id = ? AND points_balance >= ?`
+      )
+      .bind(catalogEntry.pointsCost, catalogEntry.pointsCost, nowMs, userId, catalogEntry.pointsCost),
+    db
+      .prepare(
+        `INSERT INTO redemptions
+          (id, user_id, subscription_title, service_name, points_cost, voucher_code, status, created_at_ms, updated_at_ms)
+         SELECT ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?
+         WHERE changes() = 1`
+      )
+      .bind(
+        redemptionId,
+        userId,
+        catalogEntry.title,
+        serviceName,
+        catalogEntry.pointsCost,
+        voucherCode,
+        nowMs,
+        nowMs
+      ),
+  ]);
+
+  if (!insertResult || (insertResult.meta?.changes ?? 0) !== 1) {
+    const summary = await getSummary(db, userId);
+    return jsonResponse(
+      {
+        error: `Insufficient points balance. Needed: ${catalogEntry.pointsCost}, Available: ${summary.pointsBalance}`,
+      },
+      409,
+      request
+    );
+  }
+
+  const summary = await getSummary(db, userId);
+  return jsonResponse(
+    {
+      id: redemptionId,
+      voucherCode,
+      redemption: {
+        id: redemptionId,
+        userId,
+        subscriptionTitle: catalogEntry.title,
+        serviceName,
+        pointsCost: catalogEntry.pointsCost,
+        voucherCode,
+        status: "ACTIVE",
+        createdAtMs: nowMs,
+        updatedAtMs: nowMs,
+      },
+      summary,
+    },
+    201,
+    request
+  );
+}
+
+export async function handleRequest(request, env, options = {}) {
+  const url = new URL(request.url);
+  const nowMs = options.nowMs ?? Date.now();
+
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: buildCorsHeaders(request) });
+  }
+
+  if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/health") {
+    return jsonResponse(
+      {
+        ok: true,
+        service: "iz-muzic-rewards",
+        tier: "cloudflare-workers-d1-free",
+      },
+      200,
+      request
+    );
+  }
+
+  if (!env?.DB) {
+    return jsonResponse({ error: "D1 database binding DB is not configured" }, 503, request);
+  }
+
+  if (!url.pathname.startsWith("/api/rewards/")) {
+    return jsonResponse({ error: "Not found" }, 404, request);
+  }
+
+  const authHeader = request.headers.get("Authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return jsonResponse({ error: "Missing Authorization: Bearer <Firebase ID token>" }, 401, request);
+  }
+
+  let user;
+  try {
+    user = await verifyFirebaseIdToken(
+      authHeader.slice("Bearer ".length),
+      env.FIREBASE_PROJECT_ID,
+      { nowMs, jwksFetcher: options.jwksFetcher }
+    );
+  } catch (err) {
+    return jsonResponse({ error: `Unauthorized: ${err.message}` }, 401, request);
+  }
+
+  try {
+    if (request.method === "GET" && url.pathname === "/api/rewards/state") {
+      return await handleGetState(env.DB, user.uid, request);
+    }
+    if (request.method === "POST" && url.pathname === "/api/rewards/contributions") {
+      return await handleContribution(env.DB, user.uid, request, nowMs);
+    }
+    if (request.method === "POST" && url.pathname === "/api/rewards/redemptions") {
+      return await handleRedemption(env.DB, user.uid, request, nowMs);
+    }
+    if (request.method === "POST" && url.pathname === "/api/rewards/streams") {
+      return await handleStream(env.DB, user.uid, request, nowMs);
+    }
+    return jsonResponse({ error: "Method or route not found" }, 404, request);
+  } catch (err) {
+    const status = err && Number.isInteger(err.status) ? err.status : 500;
+    const message = status >= 500 ? "Internal server error" : err.message;
+    return jsonResponse({ error: message }, status, request);
+  }
+}
+
+export default {
+  fetch(request, env) {
+    return handleRequest(request, env);
+  },
+};

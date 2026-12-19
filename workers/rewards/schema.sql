@@ -1,0 +1,64 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Copyright 2026 Izzuddin Stonewall Slaton (with Gemini)
+-- Cloudflare D1 (SQLite) schema for iZ-MuZic x SynchroStream server-authoritative rewards ($0 free tier)
+
+CREATE TABLE IF NOT EXISTS reward_summaries (
+  user_id TEXT PRIMARY KEY,
+  points_balance INTEGER NOT NULL DEFAULT 0 CHECK (points_balance >= 0),
+  tier TEXT NOT NULL DEFAULT 'BRONZE' CHECK (tier IN ('BRONZE', 'SILVER', 'GOLD', 'PLATINUM')),
+  total_earned INTEGER NOT NULL DEFAULT 0 CHECK (total_earned >= 0),
+  total_redeemed INTEGER NOT NULL DEFAULT 0 CHECK (total_redeemed >= 0),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS contributions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  contribution_type TEXT NOT NULL CHECK (
+    contribution_type IN (
+      'KEY_ROTATION_AUDIT',
+      'CROSS_CLOUD_SYNC',
+      'PLAYLIST_CURATION',
+      'STREAM_NODE_VERIFY'
+    )
+  ),
+  details TEXT NOT NULL,
+  proof_hash TEXT NOT NULL,
+  points_awarded INTEGER NOT NULL CHECK (points_awarded > 0),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_contributions_user_created
+  ON contributions (user_id, created_at_ms DESC);
+
+CREATE TABLE IF NOT EXISTS redemptions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  subscription_title TEXT NOT NULL,
+  service_name TEXT NOT NULL,
+  points_cost INTEGER NOT NULL CHECK (points_cost > 0),
+  voucher_code TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REDEEMED')),
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_redemptions_user_created
+  ON redemptions (user_id, created_at_ms DESC);
+
+CREATE TABLE IF NOT EXISTS stream_events (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  platform TEXT NOT NULL CHECK (platform IN ('SPOTIFY', 'YOUTUBE_MUSIC', 'AMAZON_MUSIC')),
+  track_title TEXT NOT NULL,
+  artist_name TEXT NOT NULL,
+  playlist_name TEXT NOT NULL DEFAULT '',
+  duration_seconds INTEGER NOT NULL CHECK (duration_seconds >= 1 AND duration_seconds <= 86400),
+  points_earned INTEGER NOT NULL CHECK (points_earned >= 0),
+  created_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_stream_events_user_created
+  ON stream_events (user_id, created_at_ms DESC);

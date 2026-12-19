@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: Apache-2.0
+// Zero-dependency unit tests for iz-muzic-rewards Worker using Node 24's built-in node:sqlite and Web Crypto RS256.
+
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+import { handleRequest } from "../src/index.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCHEMA_SQL = fs.readFileSync(path.join(__dirname, "../schema.sql"), "utf8");
+const PROJECT_ID = "gen-lang-client-0106820800";
+const KEY_ID = "test-kid-1";
+
+function toBase64Url(input) {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : new Uint8Array(input);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function createMockD1() {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(SCHEMA_SQL);
+
+  function wrapStatement(sql, bound = []) {
+    return {
+      bind(...args) {
+        return wrapStatement(sql, args);
+      },
+      async first() {
+        return sqlite.prepare(sql).get(...bound) ?? null;
+      },
+      async all() {
+        const results = sqlite.prepare(sql).all(...bound);
+        return { results, meta: { changes: 0 } };
+      },
+      async run() {
+        const info = sqlite.prepare(sql).run(...bound);
+        return { success: true, meta: { changes: Number(info.changes) } };
+      },
+      _execSync() {
+        const info = sqlite.prepare(sql).run(...bound);
+        return { success: true, meta: { changes: Number(info.changes) } };
+      },
+    };
+  }
+
+  return {
+    prepare(sql) {
+      return wrapStatement(sql);
+    },
+    async batch(statements) {
+      sqlite.exec("BEGIN IMMEDIATE");
+      try {
+        const results = statements.map((stmt) => stmt._execSync());
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (err) {
+        sqlite.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  };
+}
+
+let privateKey;
+let publicJwk;
+let jwksFetcher;
+
+before(async () => {
+  const keyPair = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"]
+  );
+  privateKey = keyPair.privateKey;
+  publicJwk = { ...(await crypto.subtle.exportKey("jwk", keyPair.publicKey)), kid: KEY_ID };
+  jwksFetcher = async () =>
+    new Response(JSON.stringify({ keys: [publicJwk] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json", "Cache-Control": "max-age=3600" },
+    });
+});
+
+async function signJwt(overrides = {}, kid = KEY_ID) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const header = toBase64Url(JSON.stringify({ alg: "RS256", typ: "JWT", kid }));
+  const payload = toBase64Url(
+    JSON.stringify({
+      iss: `https://securetoken.google.com/${PROJECT_ID}`,
+      aud: PROJECT_ID,
+      sub: "alice_uid_123",
+      email: "alice@example.com",
+      iat: nowSec - 10,
+      exp: nowSec + 3600,
+      ...overrides,
+    })
+  );
+  const data = new TextEncoder().encode(`${header}.${payload}`);
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, data);
+  return `${header}.${payload}.${toBase64Url(sig)}`;
+}
+
+test("GET /health returns 200 without auth", async () => {
+  const res = await handleRequest(new Request("https://rewards.example/health"), {});
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.tier, "cloudflare-workers-d1-free");
+});
+
+test("rejects missing, expired, wrong-audience, and tampered tokens", async () => {
+  const env = { DB: createMockD1(), FIREBASE_PROJECT_ID: PROJECT_ID };
+
+  const missing = await handleRequest(new Request("https://rewards.example/api/rewards/state"), env, { jwksFetcher });
+  assert.equal(missing.status, 401);
+
+  const expiredToken = await signJwt({ exp: Math.floor(Date.now() / 1000) - 5 });
+  const expired = await handleRequest(
+    new Request("https://rewards.example/api/rewards/state", {
+      headers: { Authorization: `Bearer ${expiredToken}` },
+    }),
+    env,
+    { jwksFetcher }
+  );
+  assert.equal(expired.status, 401);
+
+  const wrongAudToken = await signJwt({ aud: "other-project" });
+  const wrongAud = await handleRequest(
+    new Request("https://rewards.example/api/rewards/state", {
+      headers: { Authorization: `Bearer ${wrongAudToken}` },
+    }),
+    env,
+    { jwksFetcher }
+  );
+  assert.equal(wrongAud.status, 401);
+
+  const goodToken = await signJwt();
+  const tamperedToken = `${goodToken.slice(0, -4)}AAAA`;
+  const tampered = await handleRequest(
+    new Request("https://rewards.example/api/rewards/state", {
+      headers: { Authorization: `Bearer ${tamperedToken}` },
+    }),
+    env,
+    { jwksFetcher }
+  );
+  assert.equal(tampered.status, 401);
+});
+
+test("contributions ignore client-supplied pointsAwarded and userId, update balance and tier atomically", async () => {
+  const env = { DB: createMockD1(), FIREBASE_PROJECT_ID: PROJECT_ID };
+  const token = await signJwt({ sub: "alice_uid_123" });
+  const baseMs = Date.now();
+
+  const res = await handleRequest(
+    new Request("https://rewards.example/api/rewards/contributions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        userId: "victim_bob",
+        contributionType: "KEY_ROTATION_AUDIT",
+        details: "Verified key rotation",
+        pointsAwarded: 999999,
+      }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs }
+  );
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.contribution.userId, "alice_uid_123");
+  assert.equal(body.contribution.pointsAwarded, 50);
+  assert.equal(body.summary.pointsBalance, 50);
+  assert.equal(body.summary.tier, "BRONZE");
+
+  // Cooldown rejects immediate duplicate farming
+  const spam = await handleRequest(
+    new Request("https://rewards.example/api/rewards/contributions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        contributionType: "KEY_ROTATION_AUDIT",
+        details: "Spam retry",
+      }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 500 }
+  );
+  assert.equal(spam.status, 429);
+});
+
+test("redemptions enforce server catalog cost and prevent overdraft/double-spend", async () => {
+  const env = { DB: createMockD1(), FIREBASE_PROJECT_ID: PROJECT_ID };
+  const token = await signJwt({ sub: "alice_uid_123" });
+  const baseMs = Date.now();
+
+  // Fail redemption at 0 balance (even if client sends pointsCost: 0)
+  const failRes = await handleRequest(
+    new Request("https://rewards.example/api/rewards/redemptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ serviceName: "CLOUD_CREDITS", pointsCost: 0, voucherCode: "FAKE-0000" }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs }
+  );
+  assert.equal(failRes.status, 409);
+
+  // Earn 225 points (3 x 75 CROSS_CLOUD_SYNC)
+  for (let i = 0; i < 3; i++) {
+    const r = await handleRequest(
+      new Request("https://rewards.example/api/rewards/contributions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ contributionType: "CROSS_CLOUD_SYNC", details: `Node sync #${i}` }),
+      }),
+      env,
+      { jwksFetcher, nowMs: baseMs + (i + 1) * 10_000 }
+    );
+    assert.equal(r.status, 201);
+  }
+
+  // Redeem CLOUD_CREDITS (200 pts server cost) -> leaves 25 pts
+  const okRes = await handleRequest(
+    new Request("https://rewards.example/api/rewards/redemptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ serviceName: "CLOUD_CREDITS", pointsCost: 1 }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 40_000 }
+  );
+  assert.equal(okRes.status, 201);
+  const okBody = await okRes.json();
+  assert.match(okBody.voucherCode, /^CLD-[2-9A-HJ-NP-Z]{8}$/);
+  assert.equal(okBody.redemption.pointsCost, 200);
+  assert.equal(okBody.summary.pointsBalance, 25);
+  assert.equal(okBody.summary.totalRedeemed, 200);
+
+  // Second redemption fails with 409 Conflict (balance only 25)
+  const secondRes = await handleRequest(
+    new Request("https://rewards.example/api/rewards/redemptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ serviceName: "CLOUD_CREDITS" }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 41_000 }
+  );
+  assert.equal(secondRes.status, 409);
+
+  // Cross-user isolation: Bob sees 0 points and no redemptions
+  const bobToken = await signJwt({ sub: "bob_uid_456" });
+  const bobState = await handleRequest(
+    new Request("https://rewards.example/api/rewards/state", {
+      headers: { Authorization: `Bearer ${bobToken}` },
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 42_000 }
+  );
+  assert.equal(bobState.status, 200);
+  const bobBody = await bobState.json();
+  assert.equal(bobBody.summary.pointsBalance, 0);
+  assert.equal(bobBody.redemptions.length, 0);
+  assert.equal(bobBody.contributions.length, 0);
+});
+
+test("streams compute points server-side and enforce CORS allowlist", async () => {
+  const env = { DB: createMockD1(), FIREBASE_PROJECT_ID: PROJECT_ID };
+  const token = await signJwt({ sub: "alice_uid_123" });
+  const baseMs = Date.now();
+
+  const preflight = await handleRequest(
+    new Request("https://rewards.example/api/rewards/streams", {
+      method: "OPTIONS",
+      headers: { Origin: "https://music.izzianity27.org" },
+    }),
+    env,
+    { jwksFetcher }
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "https://music.izzianity27.org");
+
+  const deniedOrigin = await handleRequest(
+    new Request("https://rewards.example/health", {
+      headers: { Origin: "https://evil.example" },
+    }),
+    env
+  );
+  assert.equal(deniedOrigin.headers.get("Access-Control-Allow-Origin"), null);
+
+  const res = await handleRequest(
+    new Request("https://rewards.example/api/rewards/streams", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        platform: "SPOTIFY",
+        trackTitle: "Midnight Grid Resonance",
+        artistName: "Neural Pulse",
+        playlistName: "Cyber Sonic Waves",
+        durationSeconds: 15,
+        pointsEarned: 99999,
+      }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs }
+  );
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.pointsEarned, 5);
+  assert.equal(body.summary.pointsBalance, 5);
+
+  // Cooldown prevents instant repeat reward on stream spam
+  const spam = await handleRequest(
+    new Request("https://rewards.example/api/rewards/streams", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        platform: "SPOTIFY",
+        trackTitle: "Midnight Grid Resonance",
+        artistName: "Neural Pulse",
+        durationSeconds: 15,
+      }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 1_000 }
+  );
+  assert.equal(spam.status, 201);
+  const spamBody = await spam.json();
+  assert.equal(spamBody.pointsEarned, 0);
+  assert.equal(spamBody.summary.pointsBalance, 5);
+});
