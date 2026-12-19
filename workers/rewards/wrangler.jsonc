@@ -5,13 +5,13 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "vars": {
-    "FIREBASE_PROJECT_ID": "gen-lang-client-0106820800"
+    "FIREBASE_PROJECT_ID": "tryagain-5d7c2,gen-lang-client-0106820800"
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "iz-muzic-rewards-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+      "database_id": "7a346986-670d-4e88-942b-a2bcf76243e6"
     }
   ]
 }

@@ -25,18 +25,22 @@ Raw API keys never leave the device: only the AES-256-GCM ciphertext (`encrypted
 node --test workers/rewards/test/rewards-worker.test.mjs
 ```
 
-## Deploy ($0 Cloudflare Free Tier)
+## Live Deployment ($0 Cloudflare Free Tier)
+
+- **Worker URL:** `https://iz-muzic-rewards.stonewall2293221231-67c.workers.dev`
+- **D1 Database:** `iz-muzic-rewards-db` (`7a346986-670d-4e88-942b-a2bcf76243e6`)
+- **Allowed Firebase Auth Projects:** `tryagain-5d7c2` (SynchroStream Android), `gen-lang-client-0106820800`
+
+Set the deployed HTTPS URL in `android/.env`:
+
+```env
+REWARDS_BACKEND_URL=https://iz-muzic-rewards.stonewall2293221231-67c.workers.dev
+```
+
+## Deploy / Re-deploy
 
 ```bash
 cd workers/rewards
-npx wrangler d1 create iz-muzic-rewards-db
-# Put the returned database_id into wrangler.jsonc
 npx wrangler d1 execute iz-muzic-rewards-db --remote --file=./schema.sql
 npx wrangler deploy
-```
-
-Then set the deployed HTTPS URL in `android/.env`:
-
-```env
-REWARDS_BACKEND_URL=https://iz-muzic-rewards.<your-subdomain>.workers.dev
 ```

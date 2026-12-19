@@ -161,12 +161,19 @@ export async function verifyFirebaseIdToken(token, projectId, options = {}) {
     throw new Error("Unsupported JWT algorithm or missing key ID");
   }
 
-  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
+  const allowedProjectIds = projectId
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  if (allowedProjectIds.length === 0) {
+    throw new Error("FIREBASE_PROJECT_ID is not configured");
+  }
+  if (typeof payload?.aud !== "string" || !allowedProjectIds.includes(payload.aud)) {
+    throw new Error("Invalid token audience");
+  }
+  const expectedIssuer = `https://securetoken.google.com/${payload.aud}`;
   if (payload?.iss !== expectedIssuer) {
     throw new Error("Invalid token issuer");
-  }
-  if (payload?.aud !== projectId) {
-    throw new Error("Invalid token audience");
   }
   if (typeof payload?.sub !== "string" || payload.sub.length < 1 || payload.sub.length > 128) {
     throw new Error("Invalid token subject");

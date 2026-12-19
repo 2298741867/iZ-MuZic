@@ -133,7 +133,7 @@ test("rejects missing, expired, wrong-audience, and tampered tokens", async () =
   );
   assert.equal(expired.status, 401);
 
-  const wrongAudToken = await signJwt({ aud: "other-project" });
+  const wrongAudToken = await signJwt({ aud: "other-project", iss: "https://securetoken.google.com/other-project" });
   const wrongAud = await handleRequest(
     new Request("https://rewards.example/api/rewards/state", {
       headers: { Authorization: `Bearer ${wrongAudToken}` },
@@ -142,6 +142,34 @@ test("rejects missing, expired, wrong-audience, and tampered tokens", async () =
     { jwksFetcher }
   );
   assert.equal(wrongAud.status, 401);
+
+  // Comma-separated FIREBASE_PROJECT_ID allowlist accepts configured projects only
+  const multiEnv = { DB: createMockD1(), FIREBASE_PROJECT_ID: `tryagain-5d7c2,${PROJECT_ID}` };
+  const tryagainToken = await signJwt({
+    aud: "tryagain-5d7c2",
+    iss: "https://securetoken.google.com/tryagain-5d7c2",
+  });
+  const okMulti = await handleRequest(
+    new Request("https://rewards.example/api/rewards/state", {
+      headers: { Authorization: `Bearer ${tryagainToken}` },
+    }),
+    multiEnv,
+    { jwksFetcher }
+  );
+  assert.equal(okMulti.status, 200);
+
+  const mismatchedIssToken = await signJwt({
+    aud: "tryagain-5d7c2",
+    iss: `https://securetoken.google.com/${PROJECT_ID}`,
+  });
+  const badMultiIss = await handleRequest(
+    new Request("https://rewards.example/api/rewards/state", {
+      headers: { Authorization: `Bearer ${mismatchedIssToken}` },
+    }),
+    multiEnv,
+    { jwksFetcher }
+  );
+  assert.equal(badMultiIss.status, 401);
 
   const goodToken = await signJwt();
   const tamperedToken = `${goodToken.slice(0, -4)}AAAA`;
