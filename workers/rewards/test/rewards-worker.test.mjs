@@ -343,4 +343,132 @@ test("streams compute points server-side and enforce CORS allowlist", async () =
   const spamBody = await spam.json();
   assert.equal(spamBody.pointsEarned, 0);
   assert.equal(spamBody.summary.pointsBalance, 5);
+
+  const listStreams = await handleRequest(
+    new Request("https://rewards.example/api/rewards/streams", {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 2_000 }
+  );
+  assert.equal(listStreams.status, 200);
+  const streamsBody = await listStreams.json();
+  assert.equal(streamsBody.streams.length, 2);
+});
+
+test("vault API clones encrypted keys, enforces terminal REVOKED, and isolates users", async () => {
+  const env = { DB: createMockD1(), FIREBASE_PROJECT_ID: PROJECT_ID };
+  const aliceToken = await signJwt({ sub: "alice_uid_123" });
+  const bobToken = await signJwt({ sub: "bob_uid_456" });
+  const baseMs = Date.now();
+
+  // Rejects unencrypted / empty payload
+  const badRes = await handleRequest(
+    new Request("https://rewards.example/api/vault/keys/key_bad", {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        keyName: "Empty Payload Key",
+        cloudProvider: "AWS",
+        maskedKey: "AKIA...1234",
+        encryptedKeyPayload: "",
+      }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs }
+  );
+  assert.equal(badRes.status, 400);
+
+  // Clone encrypted key into D1
+  const putRes = await handleRequest(
+    new Request("https://rewards.example/api/vault/keys/key_aws_1", {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        keyName: "AWS S3 Sync Vault",
+        cloudProvider: "AWS",
+        maskedKey: "AKIA••••••••ABCD",
+        encryptedKeyPayload: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+        accessPolicy: "READ_WRITE_STORAGE",
+        status: "ACTIVE",
+        rotationDays: 30,
+      }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs }
+  );
+  assert.equal(putRes.status, 201);
+
+  // Cross-user isolation: Bob cannot read or delete Alice's key
+  const bobList = await handleRequest(
+    new Request("https://rewards.example/api/vault/keys", {
+      headers: { Authorization: `Bearer ${bobToken}` },
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 1_000 }
+  );
+  assert.equal((await bobList.json()).keys.length, 0);
+
+  const bobDel = await handleRequest(
+    new Request("https://rewards.example/api/vault/keys/key_aws_1", {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${bobToken}` },
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 1_000 }
+  );
+  assert.equal(bobDel.status, 404);
+
+  // Rotate updates payload and sets lastRotatedAtMs
+  const rotRes = await handleRequest(
+    new Request("https://rewards.example/api/vault/keys/key_aws_1", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        maskedKey: "AKIA••••••••WXYZ",
+        encryptedKeyPayload: "ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A=",
+        status: "ACTIVE",
+      }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 5_000 }
+  );
+  assert.equal(rotRes.status, 200);
+  const rotKey = (await rotRes.json()).key;
+  assert.equal(rotKey.maskedKey, "AKIA••••••••WXYZ");
+  assert.equal(rotKey.lastRotatedAtMs, baseMs + 5_000);
+
+  // Revoke is terminal
+  const revRes = await handleRequest(
+    new Request("https://rewards.example/api/vault/keys/key_aws_1", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "REVOKED" }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 6_000 }
+  );
+  assert.equal(revRes.status, 200);
+
+  const reactivateRes = await handleRequest(
+    new Request("https://rewards.example/api/vault/keys/key_aws_1", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "ACTIVE" }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 7_000 }
+  );
+  assert.equal(reactivateRes.status, 409);
+
+  // Delete cleans up owned key
+  const delRes = await handleRequest(
+    new Request("https://rewards.example/api/vault/keys/key_aws_1", {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${aliceToken}` },
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 8_000 }
+  );
+  assert.equal(delRes.status, 200);
 });

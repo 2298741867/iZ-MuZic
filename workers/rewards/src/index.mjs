@@ -49,6 +49,9 @@ const REDEMPTION_CATALOG = Object.freeze({
 });
 
 const ALLOWED_PLATFORMS = new Set(["SPOTIFY", "YOUTUBE_MUSIC", "AMAZON_MUSIC"]);
+const ALLOWED_PROVIDERS = new Set(["AWS", "GCP", "AZURE", "CLOUDFLARE", "ORACLE", "OTHER"]);
+const ALLOWED_KEY_STATUSES = new Set(["ACTIVE", "ROTATED", "EXPIRED", "REVOKED"]);
+const KEY_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const VOUCHER_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const STREAM_REWARD_MIN_SECONDS = 15;
 const STREAM_REWARD_COOLDOWN_MS = 10_000;
@@ -70,7 +73,7 @@ export function calculateTier(totalEarned) {
 function buildCorsHeaders(request) {
   const origin = request.headers.get("Origin");
   const headers = {
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
@@ -298,6 +301,322 @@ function mapRedemptionRow(row) {
     createdAtMs: row.created_at_ms,
     updatedAtMs: row.updated_at_ms,
   };
+}
+
+function mapStreamRow(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    platform: row.platform,
+    trackTitle: row.track_title,
+    artistName: row.artist_name,
+    playlistName: row.playlist_name,
+    durationSeconds: row.duration_seconds,
+    pointsEarned: row.points_earned,
+    createdAtMs: row.created_at_ms,
+  };
+}
+
+function mapApiKeyRow(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    keyName: row.key_name,
+    cloudProvider: row.cloud_provider,
+    maskedKey: row.masked_key,
+    encryptedKeyPayload: row.encrypted_key_payload,
+    accessPolicy: row.access_policy,
+    status: row.status,
+    rotationDays: row.rotation_days,
+    lastRotatedAtMs: row.last_rotated_at_ms,
+    createdAtMs: row.created_at_ms,
+    updatedAtMs: row.updated_at_ms,
+  };
+}
+
+async function handleGetStreams(db, userId, request) {
+  const res = await db
+    .prepare(
+      `SELECT id, user_id, platform, track_title, artist_name, playlist_name, duration_seconds, points_earned, created_at_ms
+       FROM stream_events
+       WHERE user_id = ?
+       ORDER BY created_at_ms DESC
+       LIMIT 100`
+    )
+    .bind(userId)
+    .all();
+  return jsonResponse({ streams: (res.results || []).map(mapStreamRow) }, 200, request);
+}
+
+function validateApiKeyFields(body, { requireAll }) {
+  const out = {};
+
+  if (requireAll || "keyName" in body) {
+    const keyName = typeof body.keyName === "string" ? body.keyName.trim() : "";
+    if (keyName.length < 1 || keyName.length > 100) {
+      return { error: "keyName must be between 1 and 100 characters" };
+    }
+    out.keyName = keyName;
+  }
+
+  if (requireAll || "cloudProvider" in body) {
+    const cloudProvider =
+      typeof body.cloudProvider === "string" ? body.cloudProvider.trim().toUpperCase() : "";
+    if (!ALLOWED_PROVIDERS.has(cloudProvider)) {
+      return { error: "Invalid cloudProvider" };
+    }
+    out.cloudProvider = cloudProvider;
+  }
+
+  if (requireAll || "maskedKey" in body) {
+    const maskedKey = typeof body.maskedKey === "string" ? body.maskedKey.trim() : "";
+    if (maskedKey.length < 1 || maskedKey.length > 100) {
+      return { error: "maskedKey must be between 1 and 100 characters" };
+    }
+    out.maskedKey = maskedKey;
+  }
+
+  if (requireAll || "encryptedKeyPayload" in body) {
+    const encryptedKeyPayload =
+      typeof body.encryptedKeyPayload === "string" ? body.encryptedKeyPayload.trim() : "";
+    if (encryptedKeyPayload.length < 1 || encryptedKeyPayload.length > 5000) {
+      return { error: "encryptedKeyPayload must be a non-empty encrypted string (<= 5000 chars)" };
+    }
+    out.encryptedKeyPayload = encryptedKeyPayload;
+  }
+
+  if (requireAll || "accessPolicy" in body) {
+    const accessPolicy =
+      typeof body.accessPolicy === "string" ? body.accessPolicy.trim() : requireAll ? "READ_WRITE" : "";
+    if (accessPolicy.length < 1 || accessPolicy.length > 1000) {
+      return { error: "accessPolicy must be between 1 and 1000 characters" };
+    }
+    out.accessPolicy = accessPolicy;
+  }
+
+  if (requireAll || "status" in body) {
+    const status =
+      typeof body.status === "string" ? body.status.trim().toUpperCase() : requireAll ? "ACTIVE" : "";
+    if (!ALLOWED_KEY_STATUSES.has(status)) {
+      return { error: "Invalid status" };
+    }
+    out.status = status;
+  }
+
+  if (requireAll || "rotationDays" in body) {
+    const rotationDays = requireAll && body.rotationDays === undefined ? 30 : body.rotationDays;
+    if (!Number.isInteger(rotationDays) || rotationDays < 1 || rotationDays > 3650) {
+      return { error: "rotationDays must be an integer between 1 and 3650" };
+    }
+    out.rotationDays = rotationDays;
+  }
+
+  if ("lastRotatedAtMs" in body && body.lastRotatedAtMs !== undefined) {
+    if (!Number.isInteger(body.lastRotatedAtMs) || body.lastRotatedAtMs < 0) {
+      return { error: "lastRotatedAtMs must be a non-negative integer" };
+    }
+    out.lastRotatedAtMs = body.lastRotatedAtMs;
+  } else if (requireAll) {
+    out.lastRotatedAtMs = 0;
+  }
+
+  return { value: out };
+}
+
+async function getApiKey(db, userId, keyId) {
+  const row = await db
+    .prepare(
+      `SELECT id, user_id, key_name, cloud_provider, masked_key, encrypted_key_payload,
+              access_policy, status, rotation_days, last_rotated_at_ms, created_at_ms, updated_at_ms
+       FROM api_keys
+       WHERE user_id = ? AND id = ?`
+    )
+    .bind(userId, keyId)
+    .first();
+  return row ? mapApiKeyRow(row) : null;
+}
+
+async function handleListApiKeys(db, userId, request) {
+  const res = await db
+    .prepare(
+      `SELECT id, user_id, key_name, cloud_provider, masked_key, encrypted_key_payload,
+              access_policy, status, rotation_days, last_rotated_at_ms, created_at_ms, updated_at_ms
+       FROM api_keys
+       WHERE user_id = ?
+       ORDER BY created_at_ms DESC
+       LIMIT 200`
+    )
+    .bind(userId)
+    .all();
+  return jsonResponse({ keys: (res.results || []).map(mapApiKeyRow) }, 200, request);
+}
+
+async function handlePutApiKey(db, userId, keyId, request, nowMs) {
+  if (!KEY_ID_PATTERN.test(keyId)) {
+    return jsonResponse({ error: "Invalid keyId format" }, 400, request);
+  }
+  const body = await readJsonBody(request);
+  const { value, error } = validateApiKeyFields(body, { requireAll: true });
+  if (error) {
+    return jsonResponse({ error }, 400, request);
+  }
+
+  const existing = await getApiKey(db, userId, keyId);
+  if (existing) {
+    if (existing.status === "REVOKED") {
+      if (value.status === "REVOKED" && value.encryptedKeyPayload === existing.encryptedKeyPayload) {
+        return jsonResponse({ id: keyId, key: existing }, 200, request);
+      }
+      return jsonResponse({ error: "Revoked API keys are terminal and cannot be modified." }, 409, request);
+    }
+
+    const lastRotatedAtMs =
+      value.lastRotatedAtMs > 0 && value.lastRotatedAtMs <= nowMs
+        ? value.lastRotatedAtMs
+        : existing.lastRotatedAtMs;
+    await db
+      .prepare(
+        `UPDATE api_keys
+         SET key_name = ?,
+             cloud_provider = ?,
+             masked_key = ?,
+             encrypted_key_payload = ?,
+             access_policy = ?,
+             status = ?,
+             rotation_days = ?,
+             last_rotated_at_ms = ?,
+             updated_at_ms = ?
+         WHERE user_id = ? AND id = ? AND status != 'REVOKED'`
+      )
+      .bind(
+        value.keyName,
+        value.cloudProvider,
+        value.maskedKey,
+        value.encryptedKeyPayload,
+        value.accessPolicy,
+        value.status,
+        value.rotationDays,
+        lastRotatedAtMs,
+        nowMs,
+        userId,
+        keyId
+      )
+      .run();
+
+    const updated = await getApiKey(db, userId, keyId);
+    return jsonResponse({ id: keyId, key: updated }, 200, request);
+  }
+
+  if (value.status !== "ACTIVE" && value.status !== "REVOKED") {
+    return jsonResponse({ error: "New API keys must be created with status ACTIVE (or REVOKED when cloning a revoked backup)." }, 400, request);
+  }
+
+  const lastRotatedAtMs =
+    value.lastRotatedAtMs > 0 && value.lastRotatedAtMs <= nowMs ? value.lastRotatedAtMs : 0;
+  await db
+    .prepare(
+      `INSERT INTO api_keys
+        (id, user_id, key_name, cloud_provider, masked_key, encrypted_key_payload,
+         access_policy, status, rotation_days, last_rotated_at_ms, created_at_ms, updated_at_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      keyId,
+      userId,
+      value.keyName,
+      value.cloudProvider,
+      value.maskedKey,
+      value.encryptedKeyPayload,
+      value.accessPolicy,
+      value.status,
+      value.rotationDays,
+      lastRotatedAtMs,
+      nowMs,
+      nowMs
+    )
+    .run();
+
+  const created = await getApiKey(db, userId, keyId);
+  return jsonResponse({ id: keyId, key: created }, 201, request);
+}
+
+async function handlePatchApiKey(db, userId, keyId, request, nowMs) {
+  if (!KEY_ID_PATTERN.test(keyId)) {
+    return jsonResponse({ error: "Invalid keyId format" }, 400, request);
+  }
+  const existing = await getApiKey(db, userId, keyId);
+  if (!existing) {
+    return jsonResponse({ error: "API key not found" }, 404, request);
+  }
+  if (existing.status === "REVOKED") {
+    return jsonResponse({ error: "Revoked API keys are terminal and cannot be modified." }, 409, request);
+  }
+
+  const body = await readJsonBody(request);
+  const { value, error } = validateApiKeyFields(body, { requireAll: false });
+  if (error) {
+    return jsonResponse({ error }, 400, request);
+  }
+
+  const nextKeyName = value.keyName ?? existing.keyName;
+  const nextProvider = value.cloudProvider ?? existing.cloudProvider;
+  const nextMasked = value.maskedKey ?? existing.maskedKey;
+  const nextEncrypted = value.encryptedKeyPayload ?? existing.encryptedKeyPayload;
+  const nextPolicy = value.accessPolicy ?? existing.accessPolicy;
+  const nextStatus = value.status ?? existing.status;
+  const nextRotationDays = value.rotationDays ?? existing.rotationDays;
+  const nextLastRotatedAtMs =
+    value.lastRotatedAtMs !== undefined && value.lastRotatedAtMs <= nowMs
+      ? value.lastRotatedAtMs
+      : value.encryptedKeyPayload !== undefined && nextStatus !== "REVOKED"
+        ? nowMs
+        : existing.lastRotatedAtMs;
+
+  await db
+    .prepare(
+      `UPDATE api_keys
+       SET key_name = ?,
+           cloud_provider = ?,
+           masked_key = ?,
+           encrypted_key_payload = ?,
+           access_policy = ?,
+           status = ?,
+           rotation_days = ?,
+           last_rotated_at_ms = ?,
+           updated_at_ms = ?
+       WHERE user_id = ? AND id = ? AND status != 'REVOKED'`
+    )
+    .bind(
+      nextKeyName,
+      nextProvider,
+      nextMasked,
+      nextEncrypted,
+      nextPolicy,
+      nextStatus,
+      nextRotationDays,
+      nextLastRotatedAtMs,
+      nowMs,
+      userId,
+      keyId
+    )
+    .run();
+
+  const updated = await getApiKey(db, userId, keyId);
+  return jsonResponse({ id: keyId, key: updated }, 200, request);
+}
+
+async function handleDeleteApiKey(db, userId, keyId, request) {
+  if (!KEY_ID_PATTERN.test(keyId)) {
+    return jsonResponse({ error: "Invalid keyId format" }, 400, request);
+  }
+  const result = await db
+    .prepare("DELETE FROM api_keys WHERE user_id = ? AND id = ?")
+    .bind(userId, keyId)
+    .run();
+  if ((result.meta?.changes ?? 0) === 0) {
+    return jsonResponse({ error: "API key not found" }, 404, request);
+  }
+  return jsonResponse({ deleted: true, id: keyId }, 200, request);
 }
 
 async function getSummary(db, userId) {
@@ -626,7 +945,7 @@ export async function handleRequest(request, env, options = {}) {
     return jsonResponse({ error: "D1 database binding DB is not configured" }, 503, request);
   }
 
-  if (!url.pathname.startsWith("/api/rewards/")) {
+  if (!url.pathname.startsWith("/api/rewards/") && !url.pathname.startsWith("/api/vault/")) {
     return jsonResponse({ error: "Not found" }, 404, request);
   }
 
@@ -656,8 +975,26 @@ export async function handleRequest(request, env, options = {}) {
     if (request.method === "POST" && url.pathname === "/api/rewards/redemptions") {
       return await handleRedemption(env.DB, user.uid, request, nowMs);
     }
+    if (request.method === "GET" && url.pathname === "/api/rewards/streams") {
+      return await handleGetStreams(env.DB, user.uid, request);
+    }
     if (request.method === "POST" && url.pathname === "/api/rewards/streams") {
       return await handleStream(env.DB, user.uid, request, nowMs);
+    }
+    if (request.method === "GET" && url.pathname === "/api/vault/keys") {
+      return await handleListApiKeys(env.DB, user.uid, request);
+    }
+    if (url.pathname.startsWith("/api/vault/keys/")) {
+      const keyId = decodeURIComponent(url.pathname.slice("/api/vault/keys/".length));
+      if (request.method === "PUT") {
+        return await handlePutApiKey(env.DB, user.uid, keyId, request, nowMs);
+      }
+      if (request.method === "PATCH") {
+        return await handlePatchApiKey(env.DB, user.uid, keyId, request, nowMs);
+      }
+      if (request.method === "DELETE") {
+        return await handleDeleteApiKey(env.DB, user.uid, keyId, request);
+      }
     }
     return jsonResponse({ error: "Method or route not found" }, 404, request);
   } catch (err) {

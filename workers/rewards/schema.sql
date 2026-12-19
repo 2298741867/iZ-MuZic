@@ -62,3 +62,25 @@ CREATE TABLE IF NOT EXISTS stream_events (
 
 CREATE INDEX IF NOT EXISTS idx_stream_events_user_created
   ON stream_events (user_id, created_at_ms DESC);
+
+-- Cloned encrypted API key metadata & AES-256-GCM ciphertext only (raw keys never leave the device).
+CREATE TABLE IF NOT EXISTS api_keys (
+  id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  key_name TEXT NOT NULL CHECK (length(key_name) BETWEEN 1 AND 100),
+  cloud_provider TEXT NOT NULL CHECK (
+    cloud_provider IN ('AWS', 'GCP', 'AZURE', 'CLOUDFLARE', 'ORACLE', 'OTHER')
+  ),
+  masked_key TEXT NOT NULL CHECK (length(masked_key) BETWEEN 1 AND 100),
+  encrypted_key_payload TEXT NOT NULL CHECK (length(encrypted_key_payload) BETWEEN 1 AND 5000),
+  access_policy TEXT NOT NULL DEFAULT 'READ_WRITE' CHECK (length(access_policy) BETWEEN 1 AND 1000),
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ROTATED', 'EXPIRED', 'REVOKED')),
+  rotation_days INTEGER NOT NULL DEFAULT 30 CHECK (rotation_days BETWEEN 1 AND 3650),
+  last_rotated_at_ms INTEGER NOT NULL DEFAULT 0,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  PRIMARY KEY (user_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_keys_user_created
+  ON api_keys (user_id, created_at_ms DESC);

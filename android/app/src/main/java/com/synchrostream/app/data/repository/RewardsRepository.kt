@@ -1,9 +1,6 @@
 package com.synchrostream.app.data.repository
 
 import android.content.Context
-import com.google.firebase.Firebase
-import com.google.firebase.Timestamp
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
@@ -12,20 +9,11 @@ import com.izmuzic.app.R
 import com.synchrostream.app.data.model.EcosystemContributionEntity
 import com.synchrostream.app.data.model.RedemptionEntity
 import com.synchrostream.app.data.model.RewardSummaryEntity
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URI
-import java.util.Date
-import java.util.concurrent.TimeUnit
 
 data class RewardsState(
     val summary: RewardSummaryEntity,
@@ -42,15 +30,15 @@ data class RewardsState(
 class RewardsRepository(
     private val db: FirebaseFirestore,
     private val backendBaseUrl: String = BuildConfig.REWARDS_BACKEND_URL,
-    private val httpClient: OkHttpClient = defaultHttpClient,
-    private val idTokenProvider: suspend () -> String? = { fetchCurrentIdToken() }
+    private val httpClient: OkHttpClient = CloudflareBackendClient.defaultHttpClient,
+    private val idTokenProvider: suspend () -> String? = { CloudflareBackendClient.fetchCurrentIdToken() }
 ) {
 
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
     )
 
-    fun isBackendConfigured(): Boolean = normalizeBackendUrl(backendBaseUrl) != null
+    fun isBackendConfigured(): Boolean = CloudflareBackendClient.normalizeBackendUrl(backendBaseUrl) != null
 
     fun observeRewardSummary(userId: String): Flow<RewardSummaryEntity> {
         return db.collection("users")
@@ -95,7 +83,10 @@ class RewardsRepository(
 
     suspend fun fetchRewardsState(userId: String): Result<RewardsState> {
         return try {
-            val body = executeJsonRequest(
+            val body = CloudflareBackendClient.executeJsonRequest(
+                backendBaseUrl = backendBaseUrl,
+                httpClient = httpClient,
+                idTokenProvider = idTokenProvider,
                 method = "GET",
                 path = "/api/rewards/state",
                 payload = null
@@ -114,7 +105,7 @@ class RewardsRepository(
      * [pointsAwarded] is kept for source compatibility and ignored by the server.
      */
     suspend fun recordContribution(
-        userId: String,
+        @Suppress("UNUSED_PARAMETER") userId: String,
         contributionType: String,
         details: String,
         @Suppress("UNUSED_PARAMETER") pointsAwarded: Long
@@ -123,7 +114,10 @@ class RewardsRepository(
             val payload = JSONObject()
                 .put("contributionType", contributionType)
                 .put("details", details)
-            val body = executeJsonRequest(
+            val body = CloudflareBackendClient.executeJsonRequest(
+                backendBaseUrl = backendBaseUrl,
+                httpClient = httpClient,
+                idTokenProvider = idTokenProvider,
                 method = "POST",
                 path = "/api/rewards/contributions",
                 payload = payload
@@ -156,7 +150,10 @@ class RewardsRepository(
                 .put("artistName", artistName)
                 .put("playlistName", playlistName)
                 .put("durationSeconds", durationSeconds)
-            val body = executeJsonRequest(
+            val body = CloudflareBackendClient.executeJsonRequest(
+                backendBaseUrl = backendBaseUrl,
+                httpClient = httpClient,
+                idTokenProvider = idTokenProvider,
                 method = "POST",
                 path = "/api/rewards/streams",
                 payload = payload
@@ -180,7 +177,10 @@ class RewardsRepository(
         return try {
             val payload = JSONObject()
                 .put("serviceName", serviceName)
-            val body = executeJsonRequest(
+            val body = CloudflareBackendClient.executeJsonRequest(
+                backendBaseUrl = backendBaseUrl,
+                httpClient = httpClient,
+                idTokenProvider = idTokenProvider,
                 method = "POST",
                 path = "/api/rewards/redemptions",
                 payload = payload
@@ -195,50 +195,6 @@ class RewardsRepository(
         }
     }
 
-    private suspend fun executeJsonRequest(
-        method: String,
-        path: String,
-        payload: JSONObject?
-    ): JSONObject = withContext(Dispatchers.IO) {
-        val baseUrl = normalizeBackendUrl(backendBaseUrl)
-            ?: throw IllegalStateException(
-                "Rewards backend is not configured. Deploy workers/rewards (free tier) and set REWARDS_BACKEND_URL in android/.env."
-            )
-        val idToken = idTokenProvider()?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Sign in with Google to authenticate with the rewards backend.")
-
-        val requestBuilder = Request.Builder()
-            .url(baseUrl + path)
-            .header("Authorization", "Bearer $idToken")
-            .header("Accept", "application/json")
-
-        if (method == "POST") {
-            val bodyText = (payload ?: JSONObject()).toString()
-            requestBuilder.post(bodyText.toRequestBody(JSON_MEDIA_TYPE))
-        } else {
-            requestBuilder.get()
-        }
-
-        httpClient.newCall(requestBuilder.build()).execute().use { response ->
-            val rawBody = response.body?.string().orEmpty()
-            val parsed = if (rawBody.isNotBlank()) {
-                try {
-                    JSONObject(rawBody)
-                } catch (_: Exception) {
-                    null
-                }
-            } else {
-                null
-            }
-            if (!response.isSuccessful) {
-                val message = parsed?.optString("error")?.takeIf { it.isNotBlank() }
-                    ?: "Rewards backend error (HTTP ${response.code})"
-                throw IllegalStateException(message)
-            }
-            parsed ?: throw IllegalStateException("Rewards backend returned an invalid JSON response.")
-        }
-    }
-
     private fun parseSummary(obj: JSONObject?, fallbackUserId: String): RewardSummaryEntity {
         if (obj == null) {
             return RewardSummaryEntity(id = "summary", userId = fallbackUserId, tier = "BRONZE")
@@ -250,8 +206,8 @@ class RewardsRepository(
             tier = obj.optString("tier", "BRONZE"),
             totalEarned = obj.optLong("totalEarned", 0L),
             totalRedeemed = obj.optLong("totalRedeemed", 0L),
-            createdAt = timestampFromMillis(obj.optLong("createdAtMs", 0L)),
-            updatedAt = timestampFromMillis(obj.optLong("updatedAtMs", 0L))
+            createdAt = CloudflareBackendClient.timestampFromMillis(obj.optLong("createdAtMs", 0L)),
+            updatedAt = CloudflareBackendClient.timestampFromMillis(obj.optLong("updatedAtMs", 0L))
         )
     }
 
@@ -269,8 +225,8 @@ class RewardsRepository(
                         pointsCost = obj.optLong("pointsCost", 0L),
                         voucherCode = obj.optString("voucherCode", ""),
                         status = obj.optString("status", "ACTIVE"),
-                        createdAt = timestampFromMillis(obj.optLong("createdAtMs", 0L)),
-                        updatedAt = timestampFromMillis(obj.optLong("updatedAtMs", 0L))
+                        createdAt = CloudflareBackendClient.timestampFromMillis(obj.optLong("createdAtMs", 0L)),
+                        updatedAt = CloudflareBackendClient.timestampFromMillis(obj.optLong("updatedAtMs", 0L))
                     )
                 )
             }
@@ -290,46 +246,15 @@ class RewardsRepository(
                         details = obj.optString("details", ""),
                         proofHash = obj.optString("proofHash", ""),
                         pointsAwarded = obj.optLong("pointsAwarded", 0L),
-                        createdAt = timestampFromMillis(obj.optLong("createdAtMs", 0L)),
-                        updatedAt = timestampFromMillis(obj.optLong("updatedAtMs", 0L))
+                        createdAt = CloudflareBackendClient.timestampFromMillis(obj.optLong("createdAtMs", 0L)),
+                        updatedAt = CloudflareBackendClient.timestampFromMillis(obj.optLong("updatedAtMs", 0L))
                     )
                 )
             }
         }
     }
 
-    private fun timestampFromMillis(ms: Long): Timestamp? {
-        return if (ms > 0L) Timestamp(Date(ms)) else null
-    }
-
     companion object {
-        private const val PLACEHOLDER_BACKEND_URL = "MY_REWARDS_BACKEND_URL"
-        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        private val defaultHttpClient: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .build()
-
-        fun normalizeBackendUrl(raw: String?): String? {
-            val trimmed = raw?.trim()?.trimEnd('/').orEmpty()
-            if (trimmed.isEmpty() || trimmed == PLACEHOLDER_BACKEND_URL) {
-                return null
-            }
-            if (!trimmed.startsWith("https://", ignoreCase = true)) {
-                return null
-            }
-            return try {
-                val uri = URI(trimmed)
-                if (uri.host.isNullOrBlank()) null else trimmed
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        private suspend fun fetchCurrentIdToken(): String? {
-            val user = Firebase.auth.currentUser ?: return null
-            return user.getIdToken(false).await().token
-        }
+        fun normalizeBackendUrl(raw: String?): String? = CloudflareBackendClient.normalizeBackendUrl(raw)
     }
 }
