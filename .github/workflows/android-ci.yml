@@ -33,9 +33,20 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Prepare CI environment and debug keystore
+        env:
+          REWARDS_BACKEND_URL: ${{ vars.REWARDS_BACKEND_URL || 'https://iz-muzic-rewards.stonewall2293221231-67c.workers.dev' }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
+          fi
+          if grep -q '^REWARDS_BACKEND_URL=' .env; then
+            sed -i "s|^REWARDS_BACKEND_URL=.*|REWARDS_BACKEND_URL=${REWARDS_BACKEND_URL}|" .env
+          else
+            printf '\nREWARDS_BACKEND_URL=%s\n' "$REWARDS_BACKEND_URL" >> .env
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
@@ -51,6 +62,13 @@ jobs:
 
       - name: Run Debug Unit Tests and Build Check
         run: gradle testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: iZ-MuZic-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
 
   web-and-journeys:
     name: Web Studio Build, Tests & Journeys
