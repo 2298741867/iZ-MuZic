@@ -380,6 +380,14 @@ export default function App() {
           </span>
           <span className="pill">{pointsBalance} PTS</span>
           <span className="pill">{tier}</span>
+          <a
+            className="pill"
+            href="https://music.izzianity27.org/give"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Give
+          </a>
         </div>
       </header>
 
