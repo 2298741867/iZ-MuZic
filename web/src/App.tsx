@@ -31,6 +31,7 @@ function UTCWidget() {
   const [walletInput, setWalletInput] = useState("");
   const [result, setResult] = useState("Paste your 0x wallet to check");
   const [loading, setLoading] = useState(false);
+  const CONTRACT = "0x3Cd6536D0aa3757429C6d825804140F364a15164";
 
   async function checkLive() {
     const wallet = walletInput.trim();
@@ -39,19 +40,19 @@ function UTCWidget() {
       return;
     }
     setLoading(true);
-    setResult("Checking " + wallet.slice(0,6) + "..." + wallet.slice(-4) + " on Polygon...");
+    setResult("Checking " + wallet.slice(0,6) + "..." + wallet.slice(-4) + " on Amoy...");
     try {
-      // Live ETH balance check via public Polygon RPC - no key needed, works in Termux + browser
-      const res = await fetch("https://polygon-bor-rpc.publicnode.com", {
+      const padded = wallet.slice(2).padStart(64, "0");
+      const res = await fetch("https://polygon-amoy-bor-rpc.publicnode.com", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [wallet, "latest"] })
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: CONTRACT, data: "0x70a08231" + padded }, "latest"] })
       });
       const data = await res.json();
-     const eth = data.result ? parseInt(data.result, 16) / 1e18 : 0; 
-      setResult(`Wallet: ${wallet.slice(0,6)}...${wallet.slice(-4)} | ETH: ${eth.toFixed(4)} | UTC: 0 UTC - Contract not deployed yet. Run in Termux: python utc_balance.py ${wallet}`);
+      const utc = data.result ? parseInt(data.result, 16) / 1e18 : 0;
+      setResult(`Wallet: ${wallet.slice(0,6)}...${wallet.slice(-4)} | UTC: ${utc.toLocaleString()} UTC | Contract: ${CONTRACT.slice(0,6)}...${CONTRACT.slice(-4)}`);
     } catch (e) {
-      setResult("RPC blocked - try again or use Termux check");
+      setResult("RPC blocked - try again");
     }
     setLoading(false);
   }
