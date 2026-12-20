@@ -42,13 +42,13 @@ function UTCWidget() {
     setResult("Checking " + wallet.slice(0,6) + "..." + wallet.slice(-4) + " on Polygon...");
     try {
       // Live ETH balance check via public Polygon RPC - no key needed, works in Termux + browser
-      const res = await fetch("https://polygon-rpc.com", {
+      const res = await fetch("https://polygon-bor-rpc.publicnode.com", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [wallet, "latest"] })
       });
       const data = await res.json();
-      const eth = parseInt(data.result, 16) / 1e18;
+     const eth = data.result ? parseInt(data.result, 16) / 1e18 : 0; 
       setResult(`Wallet: ${wallet.slice(0,6)}...${wallet.slice(-4)} | ETH: ${eth.toFixed(4)} | UTC: 0 UTC - Contract not deployed yet. Run in Termux: python utc_balance.py ${wallet}`);
     } catch (e) {
       setResult("RPC blocked - try again or use Termux check");
