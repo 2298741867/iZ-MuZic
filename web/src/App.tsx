@@ -28,12 +28,42 @@ import {
 } from "./lib/rewardsEngine";
 import { askPollux, POLLUX_ROLES, type PolluxRoleId } from "./lib/polluxService";
 function UTCWidget() {
+  const [walletInput, setWalletInput] = useState("");
+  const [result, setResult] = useState("Paste your 0x wallet to check");
+  const [loading, setLoading] = useState(false);
+
+  async function checkLive() {
+    const wallet = walletInput.trim();
+    if (!wallet.startsWith("0x") || wallet.length !== 42) {
+      setResult("Enter a valid 0x wallet (42 chars)");
+      return;
+    }
+    setLoading(true);
+    setResult("Checking " + wallet.slice(0,6) + "..." + wallet.slice(-4) + " on Polygon...");
+    try {
+      // Live ETH balance check via public Polygon RPC - no key needed, works in Termux + browser
+      const res = await fetch("https://polygon-rpc.com", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [wallet, "latest"] })
+      });
+      const data = await res.json();
+      const eth = parseInt(data.result, 16) / 1e18;
+      setResult(`Wallet: ${wallet.slice(0,6)}...${wallet.slice(-4)} | ETH: ${eth.toFixed(4)} | UTC: 0 UTC - Contract not deployed yet. Run in Termux: python utc_balance.py ${wallet}`);
+    } catch (e) {
+      setResult("RPC blocked - try again or use Termux check");
+    }
+    setLoading(false);
+  }
+
   return (
     <div style={{background:"#000",color:"#fff",padding:20,borderRadius:16,textAlign:"center",margin:20}}>
-      <h3>♾️ UTC BALANCE</h3>
+      <h3>♾️ UTC BALANCE - LIVE</h3>
       <p>Your data stays yours. Your work gets rewarded.</p>
-      <p>Wallet: 0xBd57...4306</p>
-      <p>UTC Balance: 0 UTC - Contract not deployed yet</p>
+      <input value={walletInput} onChange={(e)=>setWalletInput(e.target.value)} placeholder="Paste 0x wallet" style={{padding:12,width:"90%",borderRadius:8,border:"none",textAlign:"center"}} />
+      <br /><br />
+      <button onClick={checkLive} disabled={loading} style={{padding:12,paddingLeft:24,paddingRight:24,background:"#00ff9d",color:"#000",border:"none",borderRadius:10,fontWeight:"bold"}}>{loading ? "CHECKING..." : "CHECK BALANCE"}</button>
+      <p style={{marginTop:15,fontSize:15}}>{result}</p>
       <a href="https://portal.izzianity27.org" style={{color:"#00ff9d"}}>Join Federated Futures - Earn 50 UTC</a>
     </div>
   );
