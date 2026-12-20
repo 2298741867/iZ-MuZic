@@ -27,6 +27,17 @@ import {
   type VaultKeyRecord,
 } from "./lib/rewardsEngine";
 import { askPollux, POLLUX_ROLES, type PolluxRoleId } from "./lib/polluxService";
+function UTCWidget() {
+  return (
+    <div style={{background:"#000",color:"#fff",padding:20,borderRadius:16,textAlign:"center",margin:20}}>
+      <h3>♾️ UTC BALANCE</h3>
+      <p>Your data stays yours. Your work gets rewarded.</p>
+      <p>Wallet: 0xBd57...4306</p>
+      <p>UTC Balance: 0 UTC - Contract not deployed yet</p>
+      <a href="https://portal.izzianity27.org" style={{color:"#00ff9d"}}>Join Federated Futures - Earn 50 UTC</a>
+    </div>
+  );
+}
 
 type TabId = "telemetry" | "vault" | "music" | "rewards" | "pollux";
 
@@ -363,6 +374,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+    <UTCWidget /> 
       <div className="visually-hidden" aria-live="polite">
         {statusAnnouncement}
       </div>
