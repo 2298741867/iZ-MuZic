@@ -13,8 +13,8 @@ import {
   type CloudProvider,
 } from "./lib/vaultCrypto";
 import {
-  calculateStreamPoints,
   computeTier,
+  CONTRIBUTION_POINTS,
   createLyriaBlueprint,
   INITIAL_PROXIMITY_LISTENERS,
   REWARD_CATALOG,
@@ -213,8 +213,8 @@ export default function App() {
   const handleVerifyShard = async () => {
     const nextCount = shardsVerified + 1;
     setShardsVerified(nextCount);
-    await awardPoints(25, "CROSS_CLOUD_SYNC", `Verified WARP+ transit shard #${nextCount}`);
-    announce(`Transit shard #${nextCount} verified. Earned 25 PTS.`);
+    await awardPoints(CONTRIBUTION_POINTS.CROSS_CLOUD_SYNC, "CROSS_CLOUD_SYNC", `Verified WARP+ transit shard #${nextCount}`);
+    announce(`Transit shard #${nextCount} verified. Earned ${CONTRIBUTION_POINTS.CROSS_CLOUD_SYNC} PTS.`);
   };
 
   const handleAddVaultKey = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -241,7 +241,7 @@ export default function App() {
     setVaultKeys((prev) => [record, ...prev]);
     setKeyName("");
     setRawSecret("");
-    await awardPoints(30, "KEY_ROTATION_AUDIT", `Encrypted ${record.cloudProvider} vault key '${record.keyName}'`);
+    await awardPoints(CONTRIBUTION_POINTS.KEY_ROTATION_AUDIT, "KEY_ROTATION_AUDIT", `Encrypted ${record.cloudProvider} vault key '${record.keyName}'`);
     announce(`Sealed ${record.keyName} with AES-256-GCM.`);
   };
 
@@ -285,7 +285,7 @@ export default function App() {
       delete next[record.id];
       return next;
     });
-    await awardPoints(40, "KEY_ROTATION_AUDIT", `Rotated ${record.cloudProvider} key '${record.keyName}'`);
+    await awardPoints(CONTRIBUTION_POINTS.KEY_ROTATION_AUDIT, "KEY_ROTATION_AUDIT", `Rotated ${record.cloudProvider} key '${record.keyName}'`);
     announce(`Rotated ${record.keyName} with fresh AES-256-GCM IV.`);
   };
 
@@ -310,7 +310,7 @@ export default function App() {
       form.reportValidity();
       return;
     }
-    const earned = calculateStreamPoints(durationSec, warpConnected);
+    const earned = durationSec >= 15 ? CONTRIBUTION_POINTS.STREAM_NODE_VERIFY : 0;
     const entry: StreamActivityRecord = {
       id: `stream_${Date.now()}`,
       platform: streamPlatform,
@@ -323,8 +323,14 @@ export default function App() {
     setStreams((prev) => [entry, ...prev]);
     setTrackTitle("");
     setArtistName("");
-    await awardPoints(earned, "STREAM_NODE_VERIFY", `${entry.trackTitle} by ${entry.artistName} (${entry.platform})`);
-    announce(`Logged stream '${entry.trackTitle}' (+${earned} PTS).`);
+    if (earned > 0) {
+      await awardPoints(earned, "STREAM_NODE_VERIFY", `${entry.trackTitle} by ${entry.artistName} (${entry.platform})`);
+    }
+    announce(
+      earned > 0
+        ? `Logged stream '${entry.trackTitle}' (+${earned} PTS).`
+        : `Logged stream '${entry.trackTitle}' (streams under 15s earn 0 PTS).`
+    );
   };
 
   const handleGenerateLyria = () => {
@@ -494,7 +500,7 @@ export default function App() {
                   Run Probe
                 </button>
                 <button type="button" className="btn btn--accent" onClick={handleVerifyShard}>
-                  Verify Transit Shard (+25 PTS)
+                  Verify Transit Shard (+{CONTRIBUTION_POINTS.CROSS_CLOUD_SYNC} PTS)
                 </button>
               </footer>
             </article>
@@ -611,7 +617,7 @@ export default function App() {
 
                 <footer>
                   <button type="submit" className="btn btn--primary">
-                    Encrypt &amp; Seal Key (+30 PTS)
+                    Encrypt &amp; Seal Key (+{CONTRIBUTION_POINTS.KEY_ROTATION_AUDIT} PTS)
                   </button>
                   <button
                     type="button"

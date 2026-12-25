@@ -5,17 +5,41 @@ import { describe, expect, it } from "vitest";
 import {
   calculateStreamPoints,
   computeTier,
+  CONTRIBUTION_POINTS,
   createLyriaBlueprint,
+  REWARD_CATALOG,
+  TIER_THRESHOLDS,
 } from "../src/lib/rewardsEngine";
 import { askPollux, POLLUX_ROLES } from "../src/lib/polluxService";
 
 describe("rewardsEngine & polluxService", () => {
   it("computes reward tiers accurately", () => {
     expect(computeTier(0)).toBe("BRONZE");
-    expect(computeTier(399)).toBe("BRONZE");
-    expect(computeTier(400)).toBe("SILVER");
-    expect(computeTier(1000)).toBe("GOLD");
-    expect(computeTier(2500)).toBe("PLATINUM");
+    expect(computeTier(TIER_THRESHOLDS.SILVER - 1)).toBe("BRONZE");
+    expect(computeTier(TIER_THRESHOLDS.SILVER)).toBe("SILVER");
+    expect(computeTier(TIER_THRESHOLDS.GOLD - 1)).toBe("SILVER");
+    expect(computeTier(TIER_THRESHOLDS.GOLD)).toBe("GOLD");
+    expect(computeTier(TIER_THRESHOLDS.PLATINUM - 1)).toBe("GOLD");
+    expect(computeTier(TIER_THRESHOLDS.PLATINUM)).toBe("PLATINUM");
+  });
+
+  it("matches server-authoritative Worker catalog, tiers, and contribution points", () => {
+    expect(TIER_THRESHOLDS).toEqual({ SILVER: 750, GOLD: 2000, PLATINUM: 5000 });
+    expect(CONTRIBUTION_POINTS).toEqual({
+      KEY_ROTATION_AUDIT: 50,
+      CROSS_CLOUD_SYNC: 75,
+      PLAYLIST_CURATION: 30,
+      STREAM_NODE_VERIFY: 5,
+    });
+    expect(
+      Object.fromEntries(REWARD_CATALOG.map((item) => [item.serviceName, item.pointsCost]))
+    ).toEqual({
+      SPOTIFY_PREMIUM: 300,
+      YOUTUBE_PREMIUM: 350,
+      AMAZON_MUSIC_UNLIMITED: 300,
+      CLOUD_CREDITS: 200,
+      NETFLIX: 500,
+    });
   });
 
   it("applies 1.25x WARP+ multiplier to stream points", () => {

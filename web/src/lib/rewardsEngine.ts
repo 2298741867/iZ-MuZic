@@ -73,6 +73,19 @@ export interface LyriaBlueprint {
   durationSeconds: number;
 }
 
+export const CONTRIBUTION_POINTS: Record<ContributionType, number> = {
+  KEY_ROTATION_AUDIT: 50,
+  CROSS_CLOUD_SYNC: 75,
+  PLAYLIST_CURATION: 30,
+  STREAM_NODE_VERIFY: 5,
+};
+
+export const TIER_THRESHOLDS = {
+  SILVER: 750,
+  GOLD: 2000,
+  PLATINUM: 5000,
+} as const;
+
 export const REWARD_CATALOG: Array<{
   id: string;
   title: string;
@@ -82,31 +95,38 @@ export const REWARD_CATALOG: Array<{
 }> = [
   {
     id: "cat_spotify",
-    title: "Spotify Premium Pass",
+    title: "Spotify Premium (1-Month Pass)",
     serviceName: "SPOTIFY_PREMIUM",
-    pointsCost: 250,
-    description: "1-month ad-free proximity jam pass",
+    pointsCost: 300,
+    description: "Ad-free music streaming & offline listening pass",
   },
   {
     id: "cat_ytm",
-    title: "YouTube Music Premium",
+    title: "YouTube Premium (1-Month Pass)",
     serviceName: "YOUTUBE_PREMIUM",
-    pointsCost: 250,
-    description: "Background audio + live AI track sync",
+    pointsCost: 350,
+    description: "Ad-free videos, background playback & YT Music",
   },
   {
     id: "cat_amzn",
-    title: "Amazon Music Unlimited",
+    title: "Amazon Music Unlimited (1-Month)",
     serviceName: "AMAZON_MUSIC_UNLIMITED",
-    pointsCost: 275,
-    description: "Spatial HD stream tier voucher",
+    pointsCost: 300,
+    description: "HD audio streaming across 100M+ songs",
   },
   {
     id: "cat_cloud",
-    title: "Multi-Cloud Relay Credits",
+    title: "Cloud Compute Voucher ($10)",
     serviceName: "CLOUD_CREDITS",
-    pointsCost: 400,
-    description: "WARP+ & Federated Covenant compute quota",
+    pointsCost: 200,
+    description: "Credits for AWS, GCP, or Cloudflare infrastructure",
+  },
+  {
+    id: "cat_netflix",
+    title: "Netflix Standard (1-Month Pass)",
+    serviceName: "NETFLIX",
+    pointsCost: 500,
+    description: "Standard HD entertainment pass",
   },
 ];
 
@@ -138,9 +158,9 @@ export const INITIAL_PROXIMITY_LISTENERS: ProximityListener[] = [
 ];
 
 export function computeTier(totalEarned: number): RewardTier {
-  if (totalEarned >= 2500) return "PLATINUM";
-  if (totalEarned >= 1000) return "GOLD";
-  if (totalEarned >= 400) return "SILVER";
+  if (totalEarned >= TIER_THRESHOLDS.PLATINUM) return "PLATINUM";
+  if (totalEarned >= TIER_THRESHOLDS.GOLD) return "GOLD";
+  if (totalEarned >= TIER_THRESHOLDS.SILVER) return "SILVER";
   return "BRONZE";
 }
 
