@@ -49,7 +49,9 @@ function UTCWidget() {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: CONTRACT, data: "0x70a08231" + padded }, "latest"] })
       });
       const data = await res.json();
-      const utc = data.result ? parseInt(data.result, 16) / 1e18 : 0;
+      const raw = data.result && data.result !== "0x" ? BigInt(data.result) : 0n;
+      const utcNum = Number(raw / 1000000000000000000n);
+      const utc = Number.isFinite(utcNum) ? utcNum : 0;
       setResult(`Wallet: ${wallet.slice(0,6)}...${wallet.slice(-4)} | UTC: ${utc.toLocaleString()} UTC | Contract: ${CONTRACT.slice(0,6)}...${CONTRACT.slice(-4)}`);
     } catch (e) {
       setResult("RPC blocked - try again");
@@ -65,7 +67,7 @@ function UTCWidget() {
       <br /><br />
       <button onClick={checkLive} disabled={loading} style={{padding:12,paddingLeft:24,paddingRight:24,background:"#00ff9d",color:"#000",border:"none",borderRadius:10,fontWeight:"bold"}}>{loading ? "CHECKING..." : "CHECK BALANCE"}</button>
       <p style={{marginTop:15,fontSize:15}}>{result}</p>
-      <a href="https://portal.izzianity27.org" style={{color:"#00ff9d"}}>Join Federated Futures - Earn 50 UTC</a>
+      <a href="https://portal.izzianity27.org" target="_blank" rel="noreferrer" onClick={() => setResult("Opening Federated Futures in a new tab - this widget stays live here")} style={{color:"#00ff9d"}}>Join Federated Futures - Earn 50 UTC</a>
     </div>
   );
 }
