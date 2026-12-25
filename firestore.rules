@@ -1,4 +1,52 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (iZ-MuZic x SynchroStream)
+// ===============================================================
+//
+// Parent docs under users/{userId} are not required to exist prior to
+// writing user-scoped subcollection docs (ApiKeyRepository & StreamingRepository
+// write directly to subcollections).
+//
+// Collection: users/{userId}
+//   - Owner read-only; no client writes.
+//
+// Collection: users/{userId}/api_keys/{keyId}
+//   - Document ID: ^[a-zA-Z0-9_-]{1,128}$
+//   - Fields (strict schema):
+//     - userId: string (required, immutable, == userId)
+//     - keyName: string (required, 1..100 chars)
+//     - cloudProvider: string (required, enum: AWS|GCP|AZURE|CLOUDFLARE|ORACLE|OTHER)
+//     - maskedKey: string (required, 1..100 chars)
+//     - encryptedKeyPayload: string (optional, 1..5000 chars)
+//     - accessPolicy: string (optional, 1..1000 chars)
+//     - status: string (required, ACTIVE on create; enum: ACTIVE|ROTATED|EXPIRED|REVOKED; REVOKED is terminal)
+//     - rotationDays: int (optional, 1..3650)
+//     - lastRotatedAt: timestamp (optional, <= request.time)
+//     - createdAt: timestamp (required, immutable, recent on create)
+//     - updatedAt: timestamp (optional, <= request.time)
+//
+// Collection: users/{userId}/streaming_activities/{activityId}
+//   - Append-only owner log (no client update/delete).
+//   - Server-authored reward credit: clients MUST write pointsEarned == 0;
+//     actual rewards/balances are computed server-side via Admin SDK / Cloud Functions.
+//   - Fields (strict schema):
+//     - userId: string (required, == userId)
+//     - platform: string (required, enum: SPOTIFY|YOUTUBE_MUSIC|AMAZON_MUSIC)
+//     - trackTitle: string (required, 1..200 chars)
+//     - artistName: string (required, 1..200 chars)
+//     - playlistName: string (optional, 0..200 chars)
+//     - durationSeconds: int (required, 1..86400)
+//     - pointsEarned: int (required, == 0 for client creates)
+//     - createdAt: timestamp (required, recent)
+//     - updatedAt: timestamp (optional, <= request.time)
+//
+// Collections:
+//   - users/{userId}/rewards/{rewardId}         (owner read-only; server/Admin SDK writes only)
+//   - users/{userId}/redemptions/{redemptionId} (owner read-only; server/Admin SDK writes only)
+//   - users/{userId}/contributions/{contribId}  (owner read-only; server/Admin SDK writes only)
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -7,12 +55,16 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    function isSignedIn() {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
       return request.auth != null;
     }
 
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      return isAuthenticated() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
@@ -27,138 +79,131 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // --- Validation Helpers ---
+    function hasRequiredFields(fields) {
+      return incoming().keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return incoming().keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !incoming().diff(existing()).affectedKeys().hasAny(fields);
+    }
+
+    function isRecentOrNow(time) {
+      return time is timestamp &&
+             time > request.time - duration.value(5, 'm') &&
+             time <= request.time;
+    }
+
+    function isNotFutureTimestamp(time) {
+      return time is timestamp && time <= request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
 
     function isValidApiKey(data, userId) {
-      return data.userId == userId &&
+      return hasOnlyAllowedFields([
+               'userId',
+               'keyName',
+               'cloudProvider',
+               'maskedKey',
+               'encryptedKeyPayload',
+               'accessPolicy',
+               'status',
+               'rotationDays',
+               'lastRotatedAt',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(['userId', 'keyName', 'cloudProvider', 'maskedKey', 'status', 'createdAt']) &&
+             data.userId is string && data.userId == userId &&
              data.keyName is string && data.keyName.size() >= 1 && data.keyName.size() <= 100 &&
              data.cloudProvider in ['AWS', 'GCP', 'AZURE', 'CLOUDFLARE', 'ORACLE', 'OTHER'] &&
-             data.maskedKey is string && data.maskedKey.size() <= 100 &&
-             (!('encryptedKeyPayload' in data) || (data.encryptedKeyPayload is string && data.encryptedKeyPayload.size() <= 5000)) &&
-             (!('accessPolicy' in data) || (data.accessPolicy is string && data.accessPolicy.size() <= 1000)) &&
+             data.maskedKey is string && data.maskedKey.size() >= 1 && data.maskedKey.size() <= 100 &&
+             (!('encryptedKeyPayload' in data) || (data.encryptedKeyPayload is string && data.encryptedKeyPayload.size() >= 1 && data.encryptedKeyPayload.size() <= 5000)) &&
+             (!('accessPolicy' in data) || (data.accessPolicy is string && data.accessPolicy.size() >= 1 && data.accessPolicy.size() <= 1000)) &&
              data.status in ['ACTIVE', 'ROTATED', 'EXPIRED', 'REVOKED'] &&
-             (!('rotationDays' in data) || data.rotationDays is int) &&
-             (!('lastRotatedAt' in data) || (data.lastRotatedAt is timestamp && data.lastRotatedAt <= request.time)) &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+             (!('rotationDays' in data) || (data.rotationDays is int && data.rotationDays >= 1 && data.rotationDays <= 3650)) &&
+             (!('lastRotatedAt' in data) || isNotFutureTimestamp(data.lastRotatedAt)) &&
+             isNotFutureTimestamp(data.createdAt) &&
+             (!('updatedAt' in data) || isNotFutureTimestamp(data.updatedAt));
     }
 
     function isValidStreamingActivity(data, userId) {
-      return data.userId == userId &&
+      return hasOnlyAllowedFields([
+               'userId',
+               'platform',
+               'trackTitle',
+               'artistName',
+               'playlistName',
+               'durationSeconds',
+               'pointsEarned',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(['userId', 'platform', 'trackTitle', 'artistName', 'durationSeconds', 'pointsEarned', 'createdAt']) &&
+             data.userId is string && data.userId == userId &&
              data.platform in ['SPOTIFY', 'YOUTUBE_MUSIC', 'AMAZON_MUSIC'] &&
              data.trackTitle is string && data.trackTitle.size() >= 1 && data.trackTitle.size() <= 200 &&
              data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 200 &&
              (!('playlistName' in data) || (data.playlistName is string && data.playlistName.size() <= 200)) &&
-             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
-             data.pointsEarned is int && data.pointsEarned >= 0 && data.pointsEarned <= 100000 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+             data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 86400 &&
+             // Clients cannot self-award reward points; backend computes and credits rewards.
+             data.pointsEarned is int && data.pointsEarned == 0 &&
+             isRecentOrNow(data.createdAt) &&
+             (!('updatedAt' in data) || isNotFutureTimestamp(data.updatedAt));
     }
 
-    function isValidRewardSummary(data, userId) {
-      return data.userId == userId &&
-             data.pointsBalance is int && data.pointsBalance >= 0 &&
-             data.tier in ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM'] &&
-             data.totalEarned is int && data.totalEarned >= 0 &&
-             data.totalRedeemed is int && data.totalRedeemed >= 0 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
-    }
-
-    function isValidRedemption(data, userId) {
-      return data.userId == userId &&
-             data.subscriptionTitle is string && data.subscriptionTitle.size() >= 1 && data.subscriptionTitle.size() <= 100 &&
-             data.serviceName in ['SPOTIFY_PREMIUM', 'YOUTUBE_PREMIUM', 'AMAZON_MUSIC_UNLIMITED', 'CLOUD_CREDITS', 'NETFLIX', 'CUSTOM_SUB'] &&
-             data.pointsCost is int && data.pointsCost >= 0 &&
-             data.voucherCode is string && data.voucherCode.size() >= 1 && data.voucherCode.size() <= 128 &&
-             data.status in ['PENDING', 'ACTIVE', 'REDEEMED'] &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
-    }
-
-    function isValidEcosystemContribution(data, userId) {
-      return data.userId == userId &&
-             data.contributionType in ['KEY_ROTATION_AUDIT', 'CROSS_CLOUD_SYNC', 'PLAYLIST_CURATION', 'STREAM_NODE_VERIFY'] &&
-             data.details is string && data.details.size() >= 1 && data.details.size() <= 500 &&
-             (!('proofHash' in data) || (data.proofHash is string && data.proofHash.size() <= 128)) &&
-             data.pointsAwarded is int && data.pointsAwarded >= 0 && data.pointsAwarded <= 100000 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
-    }
-
-    // --- User-Scoped Collections ---
+    // ===============================================================
+    // User-Scoped Collections
+    // ===============================================================
 
     match /users/{userId} {
-      allow get, list: if isOwner(userId);
+      allow read: if isOwner(userId);
+      allow write: if false;
 
-      // API Key Vault
+      // API Key Vault (owner-managed encrypted payloads)
       match /api_keys/{keyId} {
-        allow get: if isOwner(userId) && isValidId(keyId);
-        allow list: if isOwner(userId);
+        allow read: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(keyId) &&
-                         incoming().keys().hasAll(['userId', 'keyName', 'cloudProvider', 'maskedKey', 'status', 'createdAt']) &&
-                         isValidApiKey(incoming(), userId);
+                         isValidApiKey(incoming(), userId) &&
+                         incoming().status == 'ACTIVE' &&
+                         isRecentOrNow(incoming().createdAt);
         allow update: if isOwner(userId) && isValidId(keyId) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
+                         existing().status != 'REVOKED' &&
+                         areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
                          isValidApiKey(incoming(), userId);
         allow delete: if isOwner(userId) && isValidId(keyId);
       }
 
-      // Streaming Activities
+      // Streaming Activities (append-only client telemetry; pointsEarned forced to 0)
       match /streaming_activities/{activityId} {
-        allow get: if isOwner(userId) && isValidId(activityId);
-        allow list: if isOwner(userId);
+        allow read: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(activityId) &&
-                         incoming().keys().hasAll(['userId', 'platform', 'trackTitle', 'artistName', 'durationSeconds', 'pointsEarned', 'createdAt']) &&
                          isValidStreamingActivity(incoming(), userId);
-        allow update: if isOwner(userId) && isValidId(activityId) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         isValidStreamingActivity(incoming(), userId);
-        allow delete: if isOwner(userId) && isValidId(activityId);
+        allow update, delete: if false;
       }
 
-      // Rewards Balance & Stats
+      // Rewards Balance & Stats (server-authored via Admin SDK / Cloud Functions only)
       match /rewards/{rewardId} {
-        allow get: if isOwner(userId) && isValidId(rewardId);
-        allow list: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidId(rewardId) &&
-                         incoming().keys().hasAll(['userId', 'pointsBalance', 'tier', 'totalEarned', 'totalRedeemed', 'createdAt']) &&
-                         isValidRewardSummary(incoming(), userId);
-        allow update: if isOwner(userId) && isValidId(rewardId) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         isValidRewardSummary(incoming(), userId);
-        allow delete: if isOwner(userId) && isValidId(rewardId);
+        allow read: if isOwner(userId);
+        allow create, update, delete: if false;
       }
 
-      // Redemptions
+      // Subscription Redemptions & Vouchers (server-authored only)
       match /redemptions/{redemptionId} {
-        allow get: if isOwner(userId) && isValidId(redemptionId);
-        allow list: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidId(redemptionId) &&
-                         incoming().keys().hasAll(['userId', 'subscriptionTitle', 'serviceName', 'pointsCost', 'voucherCode', 'status', 'createdAt']) &&
-                         isValidRedemption(incoming(), userId);
-        allow update: if isOwner(userId) && isValidId(redemptionId) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         isValidRedemption(incoming(), userId);
-        allow delete: if isOwner(userId) && isValidId(redemptionId);
+        allow read: if isOwner(userId);
+        allow create, update, delete: if false;
       }
 
-      // Ecosystem Contributions
+      // Ecosystem Contributions (server-authored only)
       match /contributions/{contributionId} {
-        allow get: if isOwner(userId) && isValidId(contributionId);
-        allow list: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidId(contributionId) &&
-                         incoming().keys().hasAll(['userId', 'contributionType', 'details', 'pointsAwarded', 'createdAt']) &&
-                         isValidEcosystemContribution(incoming(), userId);
-        allow update: if isOwner(userId) && isValidId(contributionId) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         isValidEcosystemContribution(incoming(), userId);
-        allow delete: if isOwner(userId) && isValidId(contributionId);
+        allow read: if isOwner(userId);
+        allow create, update, delete: if false;
       }
     }
   }

@@ -293,6 +293,11 @@ export default function App() {
         item.id === keyId ? { ...item, status: "REVOKED", updatedAt: new Date().toISOString() } : item
       )
     );
+    setRevealedKeys((prev) => {
+      const next = { ...prev };
+      delete next[keyId];
+      return next;
+    });
     announce("Key marked REVOKED.");
   };
 

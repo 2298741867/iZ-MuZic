@@ -145,7 +145,8 @@ export function computeTier(totalEarned: number): RewardTier {
 }
 
 export function calculateStreamPoints(durationSeconds: number, warpActive: boolean): number {
-  const clamped = Math.max(0, Math.min(86400, Math.floor(durationSeconds)));
+  const safeDuration = Number.isFinite(durationSeconds) ? durationSeconds : 0;
+  const clamped = Math.max(0, Math.min(86400, Math.floor(safeDuration)));
   const base = Math.max(5, Math.round(clamped / 15));
   return warpActive ? Math.round(base * 1.25) : base;
 }

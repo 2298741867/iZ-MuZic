@@ -58,9 +58,12 @@ const STREAM_REWARD_COOLDOWN_MS = 10_000;
 const CONTRIBUTION_COOLDOWN_MS = 3_000;
 const DEFAULT_MAX_BODY_BYTES = 16_384;
 
+const JWKS_MIN_REFRESH_INTERVAL_MS = 60_000;
+
 const jwksCache = {
   keys: null,
   expiresAtMs: 0,
+  lastRefreshMs: 0,
 };
 
 export function calculateTier(totalEarned) {
@@ -123,8 +126,13 @@ function parseMaxAgeMs(cacheControl) {
 }
 
 async function fetchGoogleJwks(nowMs, jwksFetcher, forceRefresh = false) {
-  if (!jwksFetcher && !forceRefresh && jwksCache.keys && nowMs < jwksCache.expiresAtMs) {
-    return jwksCache.keys;
+  if (!jwksFetcher && jwksCache.keys) {
+    if (!forceRefresh && nowMs < jwksCache.expiresAtMs) {
+      return jwksCache.keys;
+    }
+    if (forceRefresh && nowMs - jwksCache.lastRefreshMs < JWKS_MIN_REFRESH_INTERVAL_MS) {
+      return jwksCache.keys;
+    }
   }
   const res = await (jwksFetcher || fetch)(GOOGLE_JWKS_URL);
   if (!res.ok) {
@@ -136,6 +144,7 @@ async function fetchGoogleJwks(nowMs, jwksFetcher, forceRefresh = false) {
   }
   if (!jwksFetcher) {
     jwksCache.keys = payload.keys;
+    jwksCache.lastRefreshMs = nowMs;
     jwksCache.expiresAtMs = nowMs + parseMaxAgeMs(res.headers.get("Cache-Control"));
   }
   return payload.keys;
@@ -241,7 +250,7 @@ async function calculateProofHash(data) {
 
 async function readJsonBody(request) {
   const raw = await request.text();
-  if (raw.length > DEFAULT_MAX_BODY_BYTES) {
+  if (new TextEncoder().encode(raw).byteLength > DEFAULT_MAX_BODY_BYTES) {
     throw Object.assign(new Error("Request body too large"), { status: 413 });
   }
   if (!raw.trim()) {
@@ -1015,7 +1024,12 @@ export async function handleRequest(request, env, options = {}) {
       return await handleListApiKeys(env.DB, user.uid, request);
     }
     if (url.pathname.startsWith("/api/vault/keys/")) {
-      const keyId = decodeURIComponent(url.pathname.slice("/api/vault/keys/".length));
+      let keyId;
+      try {
+        keyId = decodeURIComponent(url.pathname.slice("/api/vault/keys/".length));
+      } catch {
+        return jsonResponse({ error: "Invalid key ID encoding" }, 400, request);
+      }
       if (request.method === "PUT") {
         return await handlePutApiKey(env.DB, user.uid, keyId, request, nowMs);
       }

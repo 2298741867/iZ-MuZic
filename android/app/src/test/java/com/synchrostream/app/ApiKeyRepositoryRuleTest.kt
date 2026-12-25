@@ -22,7 +22,7 @@ class ApiKeyRepositoryRuleTest : FirestoreEmulatorTestBase() {
     @Test
     fun addApiKey_authenticatedUser_createsDocument() = runBlocking {
         val aliceUid = signInTestUser(ALICE_EMAIL)
-        val repo = ApiKeyRepository(firestore, testKeyProvider)
+        val repo = ApiKeyRepository(firestore, testKeyProvider, backendBaseUrl = "")
 
         val result = withTimeout(DEFAULT_TIMEOUT_MS) {
             repo.addApiKey(
@@ -41,7 +41,7 @@ class ApiKeyRepositoryRuleTest : FirestoreEmulatorTestBase() {
     @Test
     fun observeApiKeys_authenticatedUser_returnsList() = runBlocking {
         val aliceUid = signInTestUser(ALICE_EMAIL)
-        val repo = ApiKeyRepository(firestore, testKeyProvider)
+        val repo = ApiKeyRepository(firestore, testKeyProvider, backendBaseUrl = "")
 
         val createResult = withTimeout(DEFAULT_TIMEOUT_MS) {
             repo.addApiKey(
@@ -62,7 +62,7 @@ class ApiKeyRepositoryRuleTest : FirestoreEmulatorTestBase() {
     @Test
     fun observeApiKeys_unauthenticated_failsWithPermissionDenied() = runBlocking {
         auth.signOut()
-        val repo = ApiKeyRepository(firestore, testKeyProvider)
+        val repo = ApiKeyRepository(firestore, testKeyProvider, backendBaseUrl = "")
 
         var failedWithPermissionDenied = false
         try {

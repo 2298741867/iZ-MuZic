@@ -43,7 +43,7 @@ test("Unauthenticated user: cannot read api_keys", async () => {
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("api_keys").get());
 });
 
-test("Authenticated user: can create and read own api_key", async () => {
+test("Authenticated user: can create, read, revoke, and cannot reactivate own api_key", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const keyRef = aliceDb.collection("users").doc(ALICE_UID).collection("api_keys").doc("key_1");
   await assertSucceeds(
@@ -53,10 +53,39 @@ test("Authenticated user: can create and read own api_key", async () => {
       cloudProvider: "AWS",
       maskedKey: "AKIA...39FA",
       status: "ACTIVE",
+      rotationDays: 30,
       createdAt: new Date(),
     })
   );
   await assertSucceeds(keyRef.get());
+  await assertSucceeds(keyRef.update({ status: "REVOKED", updatedAt: new Date() }));
+  await assertFails(keyRef.update({ status: "ACTIVE", updatedAt: new Date() }));
+});
+
+test("ApiKey validation: rejects extra schema fields and out-of-range rotationDays", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("api_keys").doc("key_extra").set({
+      userId: ALICE_UID,
+      keyName: "Bad Key",
+      cloudProvider: "AWS",
+      maskedKey: "AKIA...0000",
+      status: "ACTIVE",
+      isAdmin: true,
+      createdAt: new Date(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("api_keys").doc("key_rot").set({
+      userId: ALICE_UID,
+      keyName: "Bad Rotation",
+      cloudProvider: "AWS",
+      maskedKey: "AKIA...0000",
+      status: "ACTIVE",
+      rotationDays: 99999,
+      createdAt: new Date(),
+    })
+  );
 });
 
 test("Cross-user isolation: Bob cannot read Alice's api_keys", async () => {
@@ -90,7 +119,7 @@ test("Validation: rejects invalid cloud provider", async () => {
   );
 });
 
-test("StreamingActivity: Owner can log streaming metrics", async () => {
+test("StreamingActivity: allows append-only log with pointsEarned=0, blocks self-awarded points and edits", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const streamRef = aliceDb.collection("users").doc(ALICE_UID).collection("streaming_activities").doc("stream_1");
   await assertSucceeds(
@@ -100,15 +129,29 @@ test("StreamingActivity: Owner can log streaming metrics", async () => {
       trackTitle: "Midnight City",
       artistName: "M83",
       durationSeconds: 240,
+      pointsEarned: 0,
+      createdAt: new Date(),
+    })
+  );
+  await assertFails(streamRef.update({ durationSeconds: 999 }));
+  await assertFails(streamRef.delete());
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("streaming_activities").doc("stream_cheat").set({
+      userId: ALICE_UID,
+      platform: "SPOTIFY",
+      trackTitle: "Mint Points",
+      artistName: "Self",
+      durationSeconds: 240,
       pointsEarned: 15,
       createdAt: new Date(),
     })
   );
 });
 
-test("Rewards: Owner can read reward summary", async () => {
+test("Rewards, Redemptions, and Contributions: owner can read seeded docs, client writes denied", async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
-    await context.firestore().collection("users").doc(ALICE_UID).collection("rewards").doc("summary").set({
+    const db = context.firestore();
+    await db.collection("users").doc(ALICE_UID).collection("rewards").doc("summary").set({
       userId: ALICE_UID,
       pointsBalance: 450,
       tier: "SILVER",
@@ -116,8 +159,53 @@ test("Rewards: Owner can read reward summary", async () => {
       totalRedeemed: 150,
       createdAt: new Date(),
     });
+    await db.collection("users").doc(ALICE_UID).collection("redemptions").doc("red_1").set({
+      userId: ALICE_UID,
+      subscriptionTitle: "Spotify Premium",
+      serviceName: "SPOTIFY_PREMIUM",
+      pointsCost: 500,
+      voucherCode: "VOUCH-123",
+      status: "ACTIVE",
+      createdAt: new Date(),
+    });
+    await db.collection("users").doc(ALICE_UID).collection("contributions").doc("contrib_1").set({
+      userId: ALICE_UID,
+      contributionType: "STREAM_NODE_VERIFY",
+      details: "Verified relay",
+      pointsAwarded: 25,
+      createdAt: new Date(),
+    });
   });
 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("rewards").doc("summary").get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("redemptions").doc("red_1").get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("contributions").doc("contrib_1").get());
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("rewards").doc("summary").update({
+      pointsBalance: 999999,
+      tier: "PLATINUM",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("redemptions").doc("red_free").set({
+      userId: ALICE_UID,
+      subscriptionTitle: "Free Sub",
+      serviceName: "NETFLIX",
+      pointsCost: 0,
+      voucherCode: "FAKE-000",
+      status: "ACTIVE",
+      createdAt: new Date(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("contributions").doc("contrib_fake").set({
+      userId: ALICE_UID,
+      contributionType: "STREAM_NODE_VERIFY",
+      details: "Fake proof",
+      pointsAwarded: 100000,
+      createdAt: new Date(),
+    })
+  );
 });

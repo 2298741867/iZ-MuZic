@@ -40,7 +40,7 @@ class StreamingRepository(private val db: FirebaseFirestore) {
         artistName: String,
         playlistName: String,
         durationSeconds: Long,
-        pointsEarned: Long
+        @Suppress("UNUSED_PARAMETER") pointsEarned: Long = 0L
     ): Result<String> {
         return try {
             val activityId = "stream_" + UUID.randomUUID().toString().replace("-", "").take(12)
@@ -51,7 +51,7 @@ class StreamingRepository(private val db: FirebaseFirestore) {
                 "artistName" to artistName,
                 "playlistName" to playlistName,
                 "durationSeconds" to durationSeconds,
-                "pointsEarned" to pointsEarned,
+                "pointsEarned" to 0L,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
