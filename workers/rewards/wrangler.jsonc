@@ -4,6 +4,15 @@
   "main": "src/index.mjs",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": true
+    }
+  },
   "vars": {
     "FIREBASE_PROJECT_ID": "tryagain-5d7c2,gen-lang-client-0106820800"
   },
