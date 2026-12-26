@@ -4,6 +4,10 @@
 
 import type { CloudProvider, VoucherService } from "./vaultCrypto";
 
+/** Server-authoritative rewards Worker (custom domain; workers.dev remains as fallback host). */
+export const REWARDS_API_BASE_URL: string =
+  import.meta.env.VITE_REWARDS_API_URL ?? "https://rewards.izzianity27.org";
+
 export type RewardTier = "BRONZE" | "SILVER" | "GOLD" | "PLATINUM";
 export type MusicPlatform = "SPOTIFY" | "YOUTUBE_MUSIC" | "AMAZON_MUSIC";
 export type ContributionType =

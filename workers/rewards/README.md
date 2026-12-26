@@ -27,14 +27,14 @@ node --test workers/rewards/test/rewards-worker.test.mjs
 
 ## Live Deployment ($0 Cloudflare Free Tier)
 
-- **Worker URL:** `https://iz-muzic-rewards.stonewall2293221231-67c.workers.dev`
+- **Worker URL:** `https://rewards.izzianity27.org`
 - **D1 Database:** `iz-muzic-rewards-db` (`7a346986-670d-4e88-942b-a2bcf76243e6`)
 - **Allowed Firebase Auth Projects:** `tryagain-5d7c2` (SynchroStream Android), `gen-lang-client-0106820800`
 
 Set the deployed HTTPS URL in `android/.env`:
 
 ```env
-REWARDS_BACKEND_URL=https://iz-muzic-rewards.stonewall2293221231-67c.workers.dev
+REWARDS_BACKEND_URL=https://rewards.izzianity27.org
 ```
 
 ## Deploy / Re-deploy
