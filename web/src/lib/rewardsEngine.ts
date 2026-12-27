@@ -99,38 +99,38 @@ export const REWARD_CATALOG: Array<{
 }> = [
   {
     id: "cat_spotify",
-    title: "Spotify Premium (1-Month Pass)",
+    title: "Spotify-style demo pass",
     serviceName: "SPOTIFY_PREMIUM",
     pointsCost: 300,
-    description: "Ad-free music streaming & offline listening pass",
+    description: "Local demo voucher for this studio session. Not a real Spotify subscription.",
   },
   {
     id: "cat_ytm",
-    title: "YouTube Premium (1-Month Pass)",
+    title: "YouTube-style demo pass",
     serviceName: "YOUTUBE_PREMIUM",
     pointsCost: 350,
-    description: "Ad-free videos, background playback & YT Music",
+    description: "Local demo voucher for this studio session. Not a real YouTube Premium subscription.",
   },
   {
     id: "cat_amzn",
-    title: "Amazon Music Unlimited (1-Month)",
+    title: "Amazon Music-style demo pass",
     serviceName: "AMAZON_MUSIC_UNLIMITED",
     pointsCost: 300,
-    description: "HD audio streaming across 100M+ songs",
+    description: "Local demo voucher for this studio session. Not a real Amazon Music subscription.",
   },
   {
     id: "cat_cloud",
-    title: "Cloud Compute Voucher ($10)",
+    title: "Cloud compute demo voucher",
     serviceName: "CLOUD_CREDITS",
     pointsCost: 200,
-    description: "Credits for AWS, GCP, or Cloudflare infrastructure",
+    description: "Local demo voucher for this studio session. Not real AWS, GCP, or Cloudflare credit.",
   },
   {
     id: "cat_netflix",
-    title: "Netflix Standard (1-Month Pass)",
+    title: "Netflix-style demo pass",
     serviceName: "NETFLIX",
     pointsCost: 500,
-    description: "Standard HD entertainment pass",
+    description: "Local demo voucher for this studio session. Not a real Netflix subscription.",
   },
 ];
 

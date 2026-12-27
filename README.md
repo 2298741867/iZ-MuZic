@@ -84,6 +84,8 @@ npm run dev
 
 To open or remix in **Google AI Studio Build** (`https://aistudio.google.com/apps`), import `web/` or paste [AI_STUDIO_PROMPT.md](AI_STUDIO_PROMPT.md).
 
+Public studio: [https://2298741867.github.io/iZ-MuZic/](https://2298741867.github.io/iZ-MuZic/). Optional voluntary support links are listed at [support.html](https://2298741867.github.io/iZ-MuZic/support.html) and [izzianity27.org/donate](https://izzianity27.org/donate).
+
 ### 2. Android App (JDK 21 + Gradle 9.3.1 + Android SDK 36)
 
 ```bash

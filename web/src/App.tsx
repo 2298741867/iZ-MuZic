@@ -30,6 +30,11 @@ import {
   type VaultKeyRecord,
 } from "./lib/rewardsEngine";
 import { askPollux, POLLUX_ROLES, type PolluxRoleId } from "./lib/polluxService";
+import {
+  GIVE_DIRECT_URL,
+  SUPPORT_PAGE_URL,
+  SUPPORT_TIERS,
+} from "./lib/supportLinks";
 function UTCWidget() {
   const [walletInput, setWalletInput] = useState("");
   const [result, setResult] = useState("Paste your 0x wallet to check");
@@ -393,7 +398,7 @@ export default function App() {
       },
       ...prev,
     ]);
-    announce(`Redeemed ${item.title}: voucher ${voucherCode}.`);
+    announce(`Issued demo voucher ${voucherCode} for ${item.title}. This is not a real subscription.`);
     redeemLockRef.current = false;
   };
 
@@ -453,7 +458,9 @@ export default function App() {
 
   return (
     <div className="app-shell">
-    <UTCWidget /> 
+      <a className="skip-link" href="#studio-main">
+        Skip to studio
+      </a>
       <div className="visually-hidden" aria-live="polite">
         {statusAnnouncement}
       </div>
@@ -462,7 +469,7 @@ export default function App() {
         <div>
           <h1 className="brand-title">iZ-MuZic × SynchroStream</h1>
           <p className="brand-subtitle">
-            Unified Covenant WARP Web Studio · Hardware-Parity AES-256-GCM Vault · Google AI Studio Ready
+            Free Covenant WARP web studio · Local AES-256-GCM vault · Google AI Studio ready
           </p>
         </div>
         <div className="hud-pills">
@@ -471,13 +478,16 @@ export default function App() {
           </span>
           <span className="pill">{pointsBalance} PTS</span>
           <span className="pill">{tier}</span>
+          <a className="pill pill-link" href="./support.html">
+            Support
+          </a>
           <a
-            className="pill"
-            href="https://music.izzianity27.org/give"
+            className="pill pill-link"
+            href={GIVE_DIRECT_URL}
             target="_blank"
             rel="noopener noreferrer"
           >
-            Give
+            Give Direct
           </a>
         </div>
       </header>
@@ -497,7 +507,7 @@ export default function App() {
         ))}
       </nav>
 
-      <main>
+      <main id="studio-main">
         {activeTab === "telemetry" && (
           <section className="card-grid" aria-label="WARP+ Telemetry">
             <article className="card">
@@ -905,7 +915,11 @@ export default function App() {
                 </div>
               </div>
 
-              <h3>Subscription &amp; Cloud Pass Catalog</h3>
+              <h3>Demo Rewards Catalog</h3>
+              <p>
+                Redeeming points issues a local demo voucher for this studio session. These codes are
+                not real Spotify, YouTube, Amazon Music, or Netflix subscriptions and have no cash value.
+              </p>
               <div className="list-stack">
                 {REWARD_CATALOG.map((item) => (
                   <div key={item.id} className="list-item">
@@ -1038,6 +1052,43 @@ export default function App() {
           </section>
         )}
       </main>
+
+      <section className="card support-panel" aria-labelledby="support-heading">
+        <h2 id="support-heading">Optional support</h2>
+        <p>
+          The studio stays free. If you want to help cover hosting and project costs, you can choose
+          your own voluntary amount or use the other existing Stripe options already published by the owner.
+        </p>
+        <div className="support-grid">
+          {SUPPORT_TIERS.map((tierOption) => (
+            <a
+              key={tierOption.id}
+              className="btn btn--primary support-link"
+              href={tierOption.href}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {tierOption.id === "flexible" ? "Choose amount" : tierOption.amountLabel}
+            </a>
+          ))}
+        </div>
+        <p>
+          <a href="./support.html">Support details</a>
+          {" · "}
+          <a href={SUPPORT_PAGE_URL} target="_blank" rel="noopener noreferrer">
+            izzianity27.org/donate
+          </a>
+        </p>
+      </section>
+
+      <UTCWidget />
+
+      <footer className="app-footer">
+        <p>
+          iZ-MuZic × SynchroStream is a free open-source studio. Demo reward vouchers are local session
+          tokens, not paid subscriptions.
+        </p>
+      </footer>
     </div>
   );
 }

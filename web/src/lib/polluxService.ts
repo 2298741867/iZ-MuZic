@@ -85,6 +85,18 @@ export async function askPollux(params: {
       text: `Pollux (${params.role.label} · Offline Mode): ${params.context.streamCount} stream(s) logged with WARP+ ${params.context.warpConnected ? "boosting points by 1.25x" : "in standby (engage WARP+ for a 1.25x boost)"}. Try generating a 30s Lyria Clip or 180s Pro arrangement in the Music & Proximity tab.`,
     };
   }
+  if (lower.includes("warp") || lower.includes("relay") || lower.includes("telemetry")) {
+    return {
+      mode: "local-fallback",
+      text: `Pollux (${params.role.label} · Offline Mode): WARP+ is the studio relay toggle. It is currently ${params.context.warpConnected ? "engaged, so logged streams earn a 1.25x points multiplier" : "in standby"}. Use Run Probe for sample latency and Verify Transit Shard to record a local proof. Add a Gemini API key above for live ${params.model} reasoning.`,
+    };
+  }
+  if (lower.includes("reward") || lower.includes("voucher") || lower.includes("point")) {
+    return {
+      mode: "local-fallback",
+      text: `Pollux (${params.role.label} · Offline Mode): You have ${params.context.pointsBalance} PTS (${params.context.tier}). Catalog redemptions issue local demo voucher codes for this studio session. They are not real Spotify, YouTube, Amazon Music, or Netflix subscriptions.`,
+    };
+  }
   return {
     mode: "local-fallback",
     text: `Pollux (${params.role.label} · Offline Mode): ${contextLine}. Ready to assist with Covenant WARP relay tuning, AES-256-GCM vault audits, or Lyria studio sessions. Enter your Gemini API key in the studio panel to switch to live ${params.model}.`,
