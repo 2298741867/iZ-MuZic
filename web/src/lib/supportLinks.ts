@@ -15,6 +15,12 @@ export const SUPPORT_TIERS = [
     href: FLEXIBLE_SUPPORT_URL,
   },
   {
+    id: "monthly127",
+    amountLabel: "$1.27 / month",
+    title: "$1.27/Month Community Steward",
+    href: "https://buy.stripe.com/4gM5kD5tZ2Nd1GK7kYeME0a",
+  },
+  {
     id: "monthly527",
     amountLabel: "$5.27 / month",
     title: "$5.27/Month Supporter",
