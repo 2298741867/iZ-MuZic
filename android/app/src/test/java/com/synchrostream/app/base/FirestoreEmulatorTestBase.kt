@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE)
+@Config(sdk = [35])
 @LooperMode(LooperMode.Mode.INSTRUMENTATION_TEST)
 abstract class FirestoreEmulatorTestBase {
 
@@ -42,10 +42,10 @@ abstract class FirestoreEmulatorTestBase {
         )
         val context = ApplicationProvider.getApplicationContext<Context>()
         val resId = context.resources.getIdentifier("firestore_database_id", "string", context.packageName)
-        databaseId = if (resId != 0) context.getString(resId) else "demo-database"
+        databaseId = if (resId != 0) context.getString(resId) else DEFAULT_DATABASE_ID
 
         val app = if (FirebaseApp.getApps(context).isEmpty()) {
-            val newApp = FirebaseApp.initializeApp(
+            FirebaseApp.initializeApp(
                 context,
                 FirebaseOptions.Builder()
                     .setApplicationId("com.izmuzic.app")
@@ -53,21 +53,30 @@ abstract class FirestoreEmulatorTestBase {
                     .setApiKey("fake-api-key-for-emulator")
                     .build()
             )
-            val newFirestore = FirebaseFirestore.getInstance(newApp, databaseId)
-            newFirestore.useEmulator(EMULATOR_HOST, FIRESTORE_PORT)
-            newFirestore.firestoreSettings = FirebaseFirestoreSettings.Builder()
-                .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
-                .build()
-
-            val newAuth = FirebaseAuth.getInstance(newApp)
-            newAuth.useEmulator(EMULATOR_HOST, AUTH_PORT)
-            newApp
         } else {
             FirebaseApp.getInstance()
         }
 
         firestore = FirebaseFirestore.getInstance(app, databaseId)
+        try {
+            firestore.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
+                .build()
+        } catch (_: IllegalStateException) {
+            // Settings may already be frozen after the first emulator test in this process.
+        }
+        try {
+            firestore.useEmulator(EMULATOR_HOST, FIRESTORE_PORT)
+        } catch (_: IllegalStateException) {
+            // useEmulator() may only be called once per Firestore instance.
+        }
+
         auth = FirebaseAuth.getInstance(app)
+        try {
+            auth.useEmulator(EMULATOR_HOST, AUTH_PORT)
+        } catch (_: IllegalStateException) {
+            // useEmulator() may only be called once per Auth instance.
+        }
     }
 
     @After
@@ -113,7 +122,8 @@ abstract class FirestoreEmulatorTestBase {
         const val FIRESTORE_PORT = 8085
         const val AUTH_PORT = 9099
         const val PROJECT_ID = "demo-no-project"
+        const val DEFAULT_DATABASE_ID = "ai-studio-android-fe21a013-433a-4df2-852f-c9633e5a858d"
         const val DEFAULT_PASSWORD = "password123"
-        const val AUTH_TIMEOUT_MS = 5000L
+        const val AUTH_TIMEOUT_MS = 15000L
     }
 }

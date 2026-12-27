@@ -157,6 +157,9 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
+# Terraform local state and providers
+terraform/.terraform/
+
 # Android / Gradle build outputs
 android/.gradle/
 android/build/

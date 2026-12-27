@@ -310,7 +310,9 @@ class ProtocolRepository(private val dao: ProtocolDao) {
             envelopeId = transfer.envelopeId,
             ivBase64 = transfer.ivBase64,
             encryptedPayloadBase64 = transfer.encryptedPayloadBase64,
-            expectedMerkleHash = transfer.merkleProofHash
+            expectedMerkleHash = transfer.merkleProofHash,
+            warpRelayUri = transfer.warpRelayUri,
+            timestamp = transfer.timestamp
         )
     }
 

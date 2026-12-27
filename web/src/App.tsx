@@ -13,10 +13,13 @@ import {
   type CloudProvider,
 } from "./lib/vaultCrypto";
 import {
+  awardLoggedStreamPoints,
   computeTier,
   CONTRIBUTION_POINTS,
   createLyriaBlueprint,
   INITIAL_PROXIMITY_LISTENERS,
+  isValidEthWallet,
+  isValidStreamDuration,
   REWARD_CATALOG,
   type ContributionRecord,
   type ContributionType,
@@ -35,8 +38,8 @@ function UTCWidget() {
 
   async function checkLive() {
     const wallet = walletInput.trim();
-    if (!wallet.startsWith("0x") || wallet.length !== 42) {
-      setResult("Enter a valid 0x wallet (42 chars)");
+    if (!isValidEthWallet(wallet)) {
+      setResult("Enter a valid 0x wallet (42 hex chars)");
       return;
     }
     setLoading(true);
@@ -48,8 +51,17 @@ function UTCWidget() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: CONTRACT, data: "0x70a08231" + padded }, "latest"] })
       });
+      if (!res.ok) {
+        throw new Error(`RPC HTTP ${res.status}`);
+      }
       const data = await res.json();
-      const raw = data.result && data.result !== "0x" ? BigInt(data.result) : 0n;
+      if (data?.error) {
+        throw new Error(typeof data.error?.message === "string" ? data.error.message : "RPC error");
+      }
+      if (typeof data?.result !== "string" || (data.result !== "0x" && !/^0x[0-9a-fA-F]+$/.test(data.result))) {
+        throw new Error("Malformed RPC balance");
+      }
+      const raw = data.result !== "0x" ? BigInt(data.result) : 0n;
       const utcNum = Number(raw / 1000000000000000000n);
       const utc = Number.isFinite(utcNum) ? utcNum : 0;
       setResult(`Wallet: ${wallet.slice(0,6)}...${wallet.slice(-4)} | UTC: ${utc.toLocaleString()} UTC | Contract: ${CONTRACT.slice(0,6)}...${CONTRACT.slice(-4)}`);
@@ -85,6 +97,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("telemetry");
   const [statusAnnouncement, setStatusAnnouncement] = useState("");
   const vaultKeyRef = useRef<CryptoKey | null>(null);
+  const redeemLockRef = useRef(false);
+  const [vaultFormEpoch, setVaultFormEpoch] = useState(0);
+  const [streamFormEpoch, setStreamFormEpoch] = useState(0);
 
   // WARP+ Telemetry State
   const [warpConnected, setWarpConnected] = useState(true);
@@ -241,11 +256,16 @@ export default function App() {
     setVaultKeys((prev) => [record, ...prev]);
     setKeyName("");
     setRawSecret("");
+    setVaultFormEpoch((n) => n + 1);
     await awardPoints(CONTRIBUTION_POINTS.KEY_ROTATION_AUDIT, "KEY_ROTATION_AUDIT", `Encrypted ${record.cloudProvider} vault key '${record.keyName}'`);
     announce(`Sealed ${record.keyName} with AES-256-GCM.`);
   };
 
   const handleToggleReveal = async (record: VaultKeyRecord) => {
+    if (record.status === "REVOKED") {
+      announce("Revoked keys cannot be decrypted.");
+      return;
+    }
     if (revealedKeys[record.id]) {
       setRevealedKeys((prev) => {
         const next = { ...prev };
@@ -264,6 +284,10 @@ export default function App() {
   };
 
   const handleRotateKey = async (record: VaultKeyRecord) => {
+    if (record.status === "REVOKED") {
+      announce("Revoked keys cannot be rotated.");
+      return;
+    }
     if (!vaultKeyRef.current) return;
     const nextRaw = generateRotatedKey(record.cloudProvider);
     const nextEncrypted = await encryptPayload(nextRaw, vaultKeyRef.current);
@@ -310,7 +334,11 @@ export default function App() {
       form.reportValidity();
       return;
     }
-    const earned = durationSec >= 15 ? CONTRIBUTION_POINTS.STREAM_NODE_VERIFY : 0;
+    if (!isValidStreamDuration(durationSec)) {
+      announce("Duration must be a whole number of seconds between 1 and 86400.");
+      return;
+    }
+    const earned = awardLoggedStreamPoints(durationSec, warpConnected);
     const entry: StreamActivityRecord = {
       id: `stream_${Date.now()}`,
       platform: streamPlatform,
@@ -323,12 +351,13 @@ export default function App() {
     setStreams((prev) => [entry, ...prev]);
     setTrackTitle("");
     setArtistName("");
+    setStreamFormEpoch((n) => n + 1);
     if (earned > 0) {
       await awardPoints(earned, "STREAM_NODE_VERIFY", `${entry.trackTitle} by ${entry.artistName} (${entry.platform})`);
     }
     announce(
       earned > 0
-        ? `Logged stream '${entry.trackTitle}' (+${earned} PTS).`
+        ? `Logged stream '${entry.trackTitle}' (+${earned} PTS${warpConnected ? ", WARP+ 1.25x" : ""}).`
         : `Logged stream '${entry.trackTitle}' (streams under 15s earn 0 PTS).`
     );
   };
@@ -340,12 +369,17 @@ export default function App() {
   };
 
   const handleRedeem = (item: (typeof REWARD_CATALOG)[number]) => {
+    if (redeemLockRef.current) return;
     if (pointsBalance < item.pointsCost) {
       announce(`Need ${item.pointsCost - pointsBalance} more PTS to redeem ${item.title}.`);
       return;
     }
+    redeemLockRef.current = true;
     const voucherCode = generateVoucherCode(item.serviceName);
-    setPointsBalance((prev) => prev - item.pointsCost);
+    setPointsBalance((prev) => {
+      if (prev < item.pointsCost) return prev;
+      return prev - item.pointsCost;
+    });
     setTotalRedeemed((prev) => prev + item.pointsCost);
     setRedemptions((prev) => [
       {
@@ -360,6 +394,7 @@ export default function App() {
       ...prev,
     ]);
     announce(`Redeemed ${item.title}: voucher ${voucherCode}.`);
+    redeemLockRef.current = false;
   };
 
   const handleAskPollux = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -537,7 +572,7 @@ export default function App() {
                 Payloads are encrypted locally in Web Crypto using a non-extractable AES-256-GCM key and a fresh
                 12-byte random IV per call—matching Android Keystore behavior.
               </p>
-              <form className="form-grid" onSubmit={handleAddVaultKey} noValidate>
+              <form key={vaultFormEpoch} className="form-grid" onSubmit={handleAddVaultKey} noValidate>
                 <div className="field">
                   <label htmlFor={keyNameId}>Key Name</label>
                   <span id={`${keyNameId}-hint`} className="hint">
@@ -647,7 +682,12 @@ export default function App() {
                       </p>
                     </div>
                     <div className="hud-pills">
-                      <button type="button" className="btn" onClick={() => handleToggleReveal(item)}>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={item.status === "REVOKED"}
+                        onClick={() => handleToggleReveal(item)}
+                      >
                         {revealedKeys[item.id] ? "Mask" : "Decrypt"}
                       </button>
                       <button
@@ -678,7 +718,7 @@ export default function App() {
           <section className="card-grid" aria-label="Music Proximity and Lyria Studio">
             <article className="card">
               <h2>Log Synchronized Stream</h2>
-              <form className="form-grid" onSubmit={handleLogStream} noValidate>
+              <form key={streamFormEpoch} className="form-grid" onSubmit={handleLogStream} noValidate>
                 <div className="field">
                   <label htmlFor="platform-select">Music Platform</label>
                   <select
@@ -737,11 +777,19 @@ export default function App() {
                   <input
                     id="duration-input"
                     type="number"
-                    min={15}
+                    required
+                    min={1}
                     max={86400}
-                    value={durationSec}
-                    onChange={(e) => setDurationSec(Number(e.target.value))}
+                    step={1}
+                    value={Number.isFinite(durationSec) ? durationSec : ""}
+                    onChange={(e) => setDurationSec(e.target.value === "" ? Number.NaN : Number(e.target.value))}
                   />
+                  <div className="error-msg">
+                    <span role="img" aria-label="Error">
+                      ❌
+                    </span>{" "}
+                    Enter a duration between 1 and 86400 seconds.
+                  </div>
                 </div>
 
                 <footer>
@@ -951,6 +999,7 @@ export default function App() {
                   <input
                     id="gemini-key"
                     type="password"
+                    autoComplete="off"
                     value={geminiApiKey}
                     onChange={(e) => setGeminiApiKey(e.target.value)}
                     placeholder="AIza... (kept in browser memory only)"

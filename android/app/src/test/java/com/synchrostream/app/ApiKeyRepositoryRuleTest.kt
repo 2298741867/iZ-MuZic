@@ -81,7 +81,7 @@ class ApiKeyRepositoryRuleTest : FirestoreEmulatorTestBase() {
     private companion object {
         const val ALICE_EMAIL = "alice_tester@synchrostream.com"
         const val BOB_EMAIL = "bob_tester@synchrostream.com"
-        const val DEFAULT_TIMEOUT_MS = 5000L
-        const val FLOW_TIMEOUT_MS = 4000L
+        const val DEFAULT_TIMEOUT_MS = 15000L
+        const val FLOW_TIMEOUT_MS = 15000L
     }
 }

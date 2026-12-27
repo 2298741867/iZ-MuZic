@@ -92,18 +92,19 @@ object WarpPlusExchangeEngine {
         cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
         val ciphertext = cipher.doFinal(canonicalPayload.toByteArray(StandardCharsets.UTF_8))
 
-        val envelopeId = "WARP-ENV-${nonceHex.take(6).uppercase()}"
+        val envelopeId = "WARP-ENV-${nonceHex.uppercase()}"
         val keyBytes = secretKey.encoded
         sessionKeyStore[envelopeId] = keyBytes
 
+        val relayUri = targetRelayUri.ifBlank { "warp.plus/nQB8n" }
         val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
         val cipherB64 = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
         val keyFingerprint = "key:" + sha256Bytes(keyBytes).take(12)
-        val merkleProofHash = "0x" + sha256Hex("$envelopeId|$targetRelayUri|$cipherB64|$now").take(32)
+        val merkleProofHash = computeMerkleProofHash(envelopeId, relayUri, cipherB64, now)
 
         return WarpMetadataEnvelope(
             envelopeId = envelopeId,
-            warpRelayUri = targetRelayUri.ifBlank { "warp.plus/nQB8n" },
+            warpRelayUri = relayUri,
             payloadType = payloadType,
             privacyMasked = privacyMasked,
             senderCommitment = senderCommitment,
@@ -117,17 +118,40 @@ object WarpPlusExchangeEngine {
         )
     }
 
+    fun computeMerkleProofHash(
+        envelopeId: String,
+        warpRelayUri: String,
+        encryptedPayloadBase64: String,
+        timestamp: Long
+    ): String = "0x" + sha256Hex("$envelopeId|$warpRelayUri|$encryptedPayloadBase64|$timestamp").take(32)
+
     fun verifyAndDecryptEnvelope(
         envelopeId: String,
         ivBase64: String,
         encryptedPayloadBase64: String,
-        expectedMerkleHash: String
+        expectedMerkleHash: String,
+        warpRelayUri: String,
+        timestamp: Long
     ): DecryptionAuditResult {
+        val recomputedMerkle = computeMerkleProofHash(
+            envelopeId = envelopeId,
+            warpRelayUri = warpRelayUri,
+            encryptedPayloadBase64 = encryptedPayloadBase64,
+            timestamp = timestamp
+        )
+        if (recomputedMerkle != expectedMerkleHash) {
+            return DecryptionAuditResult(
+                isIntegrityValid = false,
+                decryptedMetadata = "Merkle proof mismatch: envelope contents were altered after sealing.",
+                verifiedMerkleHash = recomputedMerkle
+            )
+        }
+
         val keyBytes = sessionKeyStore[envelopeId]
             ?: return DecryptionAuditResult(
-                isIntegrityValid = true,
-                decryptedMetadata = "Sealed on peer relay (ephemeral session key purged after transmission — zero-knowledge proof intact).",
-                verifiedMerkleHash = expectedMerkleHash
+                isIntegrityValid = false,
+                decryptedMetadata = "Session key unavailable; AES-256-GCM authentication tag cannot be verified.",
+                verifiedMerkleHash = recomputedMerkle
             )
 
         return try {
@@ -143,15 +167,19 @@ object WarpPlusExchangeEngine {
             DecryptionAuditResult(
                 isIntegrityValid = true,
                 decryptedMetadata = String(plainBytes, StandardCharsets.UTF_8),
-                verifiedMerkleHash = expectedMerkleHash
+                verifiedMerkleHash = recomputedMerkle
             )
         } catch (e: Exception) {
             DecryptionAuditResult(
                 isIntegrityValid = false,
                 decryptedMetadata = "GCM tag verification failed: ${e.localizedMessage}",
-                verifiedMerkleHash = expectedMerkleHash
+                verifiedMerkleHash = recomputedMerkle
             )
         }
+    }
+
+    internal fun clearSessionKey(envelopeId: String) {
+        sessionKeyStore.remove(envelopeId)
     }
 
     private fun sha256Hex(input: String): String =

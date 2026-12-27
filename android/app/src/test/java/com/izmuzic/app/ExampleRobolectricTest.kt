@@ -145,7 +145,9 @@ class ExampleRobolectricTest {
             envelopeId = transfers.first().envelopeId,
             ivBase64 = transfers.first().ivBase64,
             encryptedPayloadBase64 = transfers.first().encryptedPayloadBase64,
-            expectedMerkleHash = transfers.first().merkleProofHash
+            expectedMerkleHash = transfers.first().merkleProofHash,
+            warpRelayUri = transfers.first().warpRelayUri,
+            timestamp = transfers.first().timestamp
         )
         assertTrue(audit.isIntegrityValid)
         assertTrue(audit.decryptedMetadata.contains("COVENANT_ATTESTATION"))
