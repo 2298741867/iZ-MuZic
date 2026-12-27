@@ -1056,8 +1056,8 @@ export default function App() {
       <section className="card support-panel" aria-labelledby="support-heading">
         <h2 id="support-heading">Optional support</h2>
         <p>
-          The studio stays free. If you want to help cover hosting and project costs, use the existing
-          voluntary Stripe options already published on izzianity27.org.
+          The studio stays free. If you want to help cover hosting and project costs, you can choose
+          your own voluntary amount or use the other existing Stripe options already published by the owner.
         </p>
         <div className="support-grid">
           {SUPPORT_TIERS.map((tierOption) => (
@@ -1068,7 +1068,7 @@ export default function App() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              {tierOption.amountLabel}
+              {tierOption.id === "flexible" ? "Choose amount" : tierOption.amountLabel}
             </a>
           ))}
         </div>

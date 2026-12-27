@@ -1,32 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Izzuddin Stonewall Slaton (with Gemini)
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  FLEXIBLE_SUPPORT_URL,
   GIVE_DIRECT_URL,
-  LIGHTS_ON_STRIPE_URL,
   PUBLIC_SITE_URL,
   SUPPORT_PAGE_URL,
   SUPPORT_TIERS,
 } from "../src/lib/supportLinks";
+
+const MISLABELED_CHECKOUT = "https://buy.stripe.com/4gM5kD5tZ2Nd1GK7kYeME0a";
 
 describe("verified support links", () => {
   it("keeps the public GitHub Pages URL and existing support destinations", () => {
     expect(PUBLIC_SITE_URL).toBe("https://2298741867.github.io/iZ-MuZic/");
     expect(SUPPORT_PAGE_URL).toBe("https://izzianity27.org/donate");
     expect(GIVE_DIRECT_URL).toBe("https://music.izzianity27.org/give");
-    expect(LIGHTS_ON_STRIPE_URL).toBe("https://donate.stripe.com/dRm8wP6y35Zpdps8p2eME0b");
+    expect(FLEXIBLE_SUPPORT_URL).toBe("https://donate.stripe.com/dRm8wP6y35Zpdps8p2eME0b");
   });
 
-  it("lists only the verified Stripe payment links and published amounts", () => {
+  it("offers flexible voluntary support plus the remaining verified Stripe links", () => {
     expect(SUPPORT_TIERS.map((tier) => [tier.amountLabel, tier.href])).toEqual([
-      ["$1.27 / month", "https://buy.stripe.com/4gM5kD5tZ2Nd1GK7kYeME0a"],
+      ["Choose amount", "https://donate.stripe.com/dRm8wP6y35Zpdps8p2eME0b"],
       ["$5.27 / month", "https://buy.stripe.com/00weVd6y35Zp3OS0WAeME06"],
       ["$10.27 / month", "https://buy.stripe.com/00waEX09FgE32KO9t6eME08"],
       ["$27.27 one-time", "https://buy.stripe.com/cNieVdbSn9bB0CGcFieME09"],
     ]);
+    expect(SUPPORT_TIERS[0]?.title).toMatch(/choose your amount/i);
     for (const tier of SUPPORT_TIERS) {
-      expect(tier.href.startsWith("https://buy.stripe.com/")).toBe(true);
+      expect(tier.href === FLEXIBLE_SUPPORT_URL || tier.href.startsWith("https://buy.stripe.com/")).toBe(
+        true
+      );
+      expect(tier.href).not.toBe(MISLABELED_CHECKOUT);
     }
+  });
+
+  it("does not publish the mislabeled $1.27 checkout in the static support page", () => {
+    const html = readFileSync(new URL("../public/support.html", import.meta.url), "utf8");
+    expect(html).toContain(FLEXIBLE_SUPPORT_URL);
+    expect(html).toMatch(/choose (your|the) amount/i);
+    expect(html).not.toContain(MISLABELED_CHECKOUT);
+    expect(html).not.toContain("$1.27");
   });
 });

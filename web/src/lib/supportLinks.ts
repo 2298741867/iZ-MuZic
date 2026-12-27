@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Izzuddin Stonewall Slaton (with Gemini)
-// Verified voluntary support links published on https://izzianity27.org/donate
+// Verified voluntary support links published on the owner's public sites.
 
 export const PUBLIC_SITE_URL = "https://2298741867.github.io/iZ-MuZic/";
 export const SUPPORT_PAGE_URL = "https://izzianity27.org/donate";
 export const GIVE_DIRECT_URL = "https://music.izzianity27.org/give";
-export const LIGHTS_ON_STRIPE_URL = "https://donate.stripe.com/dRm8wP6y35Zpdps8p2eME0b";
+export const FLEXIBLE_SUPPORT_URL = "https://donate.stripe.com/dRm8wP6y35Zpdps8p2eME0b";
 
 export const SUPPORT_TIERS = [
   {
-    id: "monthly127",
-    amountLabel: "$1.27 / month",
-    title: "$1.27/Month Community Steward",
-    href: "https://buy.stripe.com/4gM5kD5tZ2Nd1GK7kYeME0a",
+    id: "flexible",
+    amountLabel: "Choose amount",
+    title: "Voluntary support — choose your amount",
+    href: FLEXIBLE_SUPPORT_URL,
   },
   {
     id: "monthly527",
