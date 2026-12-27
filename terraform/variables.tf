@@ -16,7 +16,7 @@ variable "region" {
 variable "android_package_name" {
   description = "Android applicationId registered with Firebase"
   type        = string
-  default     = "com.izmuzic.app"
+  default     = "com.aistudio.covenantwarp.kvrxnp"
 }
 
 variable "android_app_display_name" {

@@ -159,7 +159,6 @@ vite.config.ts.timestamp-*
 
 # Terraform local state and providers
 terraform/.terraform/
-terraform/.terraform.lock.hcl
 
 # Android / Gradle build outputs
 android/.gradle/
