@@ -175,6 +175,20 @@ export function calculateStreamPoints(durationSeconds: number, warpActive: boole
   return warpActive ? Math.round(base * 1.25) : base;
 }
 
+/** Streams under 15s earn nothing; longer sessions use duration-based points and the WARP+ 1.25x boost. */
+export function awardLoggedStreamPoints(durationSeconds: number, warpActive: boolean): number {
+  if (!Number.isFinite(durationSeconds) || durationSeconds < 15) return 0;
+  return calculateStreamPoints(durationSeconds, warpActive);
+}
+
+export function isValidStreamDuration(durationSeconds: number): boolean {
+  return Number.isInteger(durationSeconds) && durationSeconds >= 1 && durationSeconds <= 86400;
+}
+
+export function isValidEthWallet(wallet: string): boolean {
+  return /^0x[a-fA-F0-9]{40}$/.test(wallet.trim());
+}
+
 export function createLyriaBlueprint(
   prompt: string,
   mode: "lyria-3-clip-preview" | "lyria-3-pro-preview"

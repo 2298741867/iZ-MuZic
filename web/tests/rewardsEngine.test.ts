@@ -3,10 +3,13 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  awardLoggedStreamPoints,
   calculateStreamPoints,
   computeTier,
   CONTRIBUTION_POINTS,
   createLyriaBlueprint,
+  isValidEthWallet,
+  isValidStreamDuration,
   REWARD_CATALOG,
   TIER_THRESHOLDS,
 } from "../src/lib/rewardsEngine";
@@ -48,6 +51,26 @@ describe("rewardsEngine & polluxService", () => {
     expect(base).toBe(16);
     expect(boosted).toBe(20);
     expect(calculateStreamPoints(-10, false)).toBe(5);
+  });
+
+  it("awards logged-stream points with the 15s floor and WARP+ boost", () => {
+    expect(awardLoggedStreamPoints(5, true)).toBe(0);
+    expect(awardLoggedStreamPoints(14, false)).toBe(0);
+    expect(awardLoggedStreamPoints(240, false)).toBe(16);
+    expect(awardLoggedStreamPoints(240, true)).toBe(20);
+    expect(awardLoggedStreamPoints(243, true)).toBe(20);
+    expect(isValidStreamDuration(210)).toBe(true);
+    expect(isValidStreamDuration(0)).toBe(false);
+    expect(isValidStreamDuration(15.5)).toBe(false);
+    expect(isValidStreamDuration(86401)).toBe(false);
+  });
+
+  it("accepts only 0x-prefixed 20-byte hex wallets", () => {
+    expect(isValidEthWallet("0x0000000000000000000000000000000000000000")).toBe(true);
+    expect(isValidEthWallet("0x3Cd6536D0aa3757429C6d825804140F364a15164")).toBe(true);
+    expect(isValidEthWallet("0xZZZ0000000000000000000000000000000000000")).toBe(false);
+    expect(isValidEthWallet("hello")).toBe(false);
+    expect(isValidEthWallet("0x1234")).toBe(false);
   });
 
   it("creates Lyria blueprints for clip and pro modes", () => {
