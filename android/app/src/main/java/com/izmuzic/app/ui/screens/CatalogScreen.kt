@@ -581,7 +581,7 @@ fun RedemptionBottomSheetHost(
                     }
 
                     Text(
-                        text = "Executing this redemption settles a cryptographic voucher hash onto your decentralized exchange ledger and applies the perk immediately to NODE #8821-COV.",
+                        text = "This redemption records a local demo voucher hash on your ledger. It is not a real paid subscription or cash-value credit.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )

@@ -100,4 +100,23 @@ describe("rewardsEngine & polluxService", () => {
     expect(res.mode).toBe("local-fallback");
     expect(res.text).toContain("AES-256-GCM");
   });
+
+  it("answers WARP+ questions in offline Pollux mode", async () => {
+    const res = await askPollux({
+      prompt: "What is WARP+?",
+      role: POLLUX_ROLES[0],
+      model: "gemini-2.5-flash",
+      apiKey: "",
+      context: {
+        warpConnected: true,
+        pointsBalance: 480,
+        tier: "BRONZE",
+        vaultKeyCount: 1,
+        streamCount: 1,
+      },
+    });
+    expect(res.mode).toBe("local-fallback");
+    expect(res.text).toMatch(/WARP\+/);
+    expect(res.text).toMatch(/1\.25x/);
+  });
 });

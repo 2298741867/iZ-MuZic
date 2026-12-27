@@ -251,7 +251,7 @@ fun FederatedRewardsScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Earn from streams & ecosystem, pay for subscriptions",
+                            text = "Earn studio points from streams and ecosystem activity. Catalog codes are demo vouchers, not real subscriptions.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -690,13 +690,13 @@ fun FederatedRewardsScreen(
         selectedCatalogItem?.let { item ->
             AlertDialog(
                 onDismissRequest = { selectedCatalogItem = null },
-                title = { Text("Confirm Subscription Redemption") },
+                title = { Text("Confirm demo voucher redemption") },
                 text = {
                     Column {
                         Text("You are redeeming ${item.title} for ${item.pointsCost} points.")
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            "An instant digital voucher code will be issued and permanently stored in your account history.",
+                            "This issues a local demo voucher for your account history. It is not a real Spotify, YouTube, Amazon Music, or Netflix subscription.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
