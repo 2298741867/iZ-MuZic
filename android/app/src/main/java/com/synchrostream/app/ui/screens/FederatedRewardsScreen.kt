@@ -166,12 +166,16 @@ fun FederatedRewardsScreen(
             }
             launch {
                 repository.observeRedemptions(userId)
-                    .catch { }
+                    .catch { err ->
+                        backendStatusNote = err.localizedMessage ?: "Unable to read redemptions."
+                    }
                     .collect { liveRedemptions = it }
             }
             launch {
                 repository.observeContributions(userId)
-                    .catch { }
+                    .catch { err ->
+                        backendStatusNote = err.localizedMessage ?: "Unable to read contributions."
+                    }
                     .collect { liveContributions = it }
             }
         }

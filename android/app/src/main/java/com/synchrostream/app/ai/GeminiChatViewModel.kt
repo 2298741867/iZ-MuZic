@@ -1,11 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 iZzuddin Slaton with Gemini, Muse, Cloudflare, Firebase, and AI Studio
 package com.synchrostream.app.ai
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.Firebase
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +83,8 @@ class GeminiChatViewModel : ViewModel() {
     fun sendMessage(userText: String) {
         if (userText.isBlank()) return
 
+        // Capture prior turns before appending so history never depends on dropLast(1).
+        val priorMessages = _messages.value
         val userMsg = ChatMessage(sender = "user", content = userText.trim())
         _messages.value = _messages.value + userMsg
         _uiState.value = ChatUiState.Loading
@@ -93,21 +94,15 @@ class GeminiChatViewModel : ViewModel() {
             val accumulated = StringBuilder()
 
             try {
-                val generativeModel = Firebase.ai.generativeModel(
-                    modelName = _selectedModel.value.modelId,
-                    systemInstruction = content { text(_currentRole.value.systemPrompt) }
+                // Build valid alternating history from prior turns only (current
+                // prompt is sent separately, so no turn is silently dropped).
+                val historyTurns = validChatHistory(
+                    priorMessages,
+                    sender = { it.sender },
+                    content = { it.content }
                 )
 
-                // Build conversation history
-                val historyContents = _messages.value.dropLast(1).takeLast(10).map { msg ->
-                    content(role = if (msg.sender == "user") "user" else "model") {
-                        text(msg.content)
-                    }
-                }
-
-                val chatSession = generativeModel.startChat(history = historyContents)
-
-                // Temporary placeholder for streaming message
+                // Temporary placeholder for streaming-compatible UI state
                 val tempAssistantMsg = ChatMessage(
                     id = streamingMsgId,
                     sender = "model",
@@ -116,18 +111,16 @@ class GeminiChatViewModel : ViewModel() {
                 )
                 _messages.value = _messages.value + tempAssistantMsg
 
-                withTimeout(60_000L) {
-                    chatSession.sendMessageStream(userText).collect { chunk ->
-                        val text = chunk.text.orEmpty()
-                        accumulated.append(text)
-                        val currentText = accumulated.toString()
-
-                        _messages.value = _messages.value.map { msg ->
-                            if (msg.id == streamingMsgId) msg.copy(content = currentText) else msg
-                        }
-                        _uiState.value = ChatUiState.Streaming(currentText)
-                    }
+                val reply = withTimeout(60_000L) {
+                    CloudflareAiProxyClient.generateReply(
+                        message = userText.trim(),
+                        modelId = _selectedModel.value.modelId,
+                        systemPrompt = _currentRole.value.systemPrompt,
+                        roleId = _currentRole.value.name,
+                        history = historyTurns
+                    )
                 }
+                accumulated.append(reply)
 
                 _messages.value = _messages.value.map { msg ->
                     if (msg.id == streamingMsgId) msg.copy(content = accumulated.toString(), isStreaming = false) else msg

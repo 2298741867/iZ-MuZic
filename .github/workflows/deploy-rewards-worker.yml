@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 iZzuddin Slaton with Gemini, Muse, Cloudflare, Firebase, and AI Studio
+name: Deploy Rewards Worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "workers/rewards/**"
+      - ".github/workflows/deploy-rewards-worker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-deploy:
+    name: Test & Deploy iz-muzic-rewards Worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Run Worker unit tests
+        run: node --test workers/rewards/test/rewards-worker.test.mjs
+
+      - name: Deploy Worker (when CLOUDFLARE_API_TOKEN secret is set)
+        working-directory: workers/rewards
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN secret not configured; skipping deploy (tests passed)."
+            exit 0
+          fi
+          npx --yes wrangler deploy

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 iZzuddin Slaton with Gemini, Muse, Cloudflare, Firebase, and AI Studio
 // Zero-dependency unit tests for iz-muzic-rewards Worker using Node 24's built-in node:sqlite and Web Crypto RS256.
 
 import { test, before } from "node:test";
@@ -7,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { handleRequest } from "../src/index.mjs";
+import { handleRequest, resetAiRateLimits } from "../src/index.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMA_SQL = fs.readFileSync(path.join(__dirname, "../schema.sql"), "utf8");
@@ -505,4 +506,128 @@ test("vault API clones encrypted keys, enforces terminal REVOKED, and isolates u
     { jwksFetcher, nowMs: baseMs + 8_000 }
   );
   assert.equal(delRes.status, 200);
+});
+
+test("POST /api/ai/chat verifies auth, validates inputs, enforces rate limit, and proxies Gemini", async () => {
+  resetAiRateLimits();
+  const baseMs = Date.now();
+  const env = { FIREBASE_PROJECT_ID: `tryagain-5d7c2,${PROJECT_ID}`, GEMINI_API_KEY: "test-gemini-key" };
+  const token = await signJwt({
+    sub: "ai_user_1",
+    aud: "tryagain-5d7c2",
+    iss: "https://securetoken.google.com/tryagain-5d7c2",
+  });
+
+  // Missing auth rejected
+  const unauth = await handleRequest(
+    new Request("https://rewards.example/api/ai/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Hi" }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs }
+  );
+  assert.equal(unauth.status, 401);
+
+  // Missing GEMINI_API_KEY returns 503
+  const noKey = await handleRequest(
+    new Request("https://rewards.example/api/ai/chat", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Hi" }),
+    }),
+    { FIREBASE_PROJECT_ID: env.FIREBASE_PROJECT_ID },
+    { jwksFetcher, nowMs: baseMs }
+  );
+  assert.equal(noKey.status, 503);
+
+  // Unsupported model rejected
+  const badModel = await handleRequest(
+    new Request("https://rewards.example/api/ai/chat", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Hi", model: "evil-model-99" }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs }
+  );
+  assert.equal(badModel.status, 400);
+
+  // Valid request forwards history + systemInstruction + x-goog-api-key and strips thought parts
+  let capturedUrl = "";
+  let capturedHeaders = null;
+  let capturedBody = null;
+  const mockAiFetcher = async (url, init) => {
+    capturedUrl = String(url);
+    capturedHeaders = init.headers;
+    capturedBody = JSON.parse(init.body);
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [
+                { thought: true, text: "internal reasoning" },
+                { text: "Hello from Cloudflare Gemini proxy!" },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const okRes = await handleRequest(
+    new Request("https://rewards.example/api/ai/chat", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "Explain key rotation",
+        model: "gemini-3.5-flash-lite",
+        systemPrompt: "Be concise.",
+        history: [
+          { role: "user", text: "Hello" },
+          { role: "model", text: "Hi!" },
+          { role: "system", text: "should be ignored" },
+        ],
+      }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs, aiFetcher: mockAiFetcher }
+  );
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json();
+  assert.equal(okBody.reply, "Hello from Cloudflare Gemini proxy!");
+  assert.equal(okBody.model, "gemini-3.5-flash-lite");
+  assert.ok(capturedUrl.includes("gemini-3.5-flash-lite:generateContent"));
+  assert.equal(capturedHeaders["x-goog-api-key"], "test-gemini-key");
+  assert.equal(capturedBody.systemInstruction.parts[0].text, "Be concise.");
+  assert.equal(capturedBody.contents.length, 3);
+
+  // Per-user rate limit returns 429 on request #21 within 60s window
+  for (let i = 0; i < 18; i++) {
+    const r = await handleRequest(
+      new Request("https://rewards.example/api/ai/chat", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ message: `Ping ${i}` }),
+      }),
+      env,
+      { jwksFetcher, nowMs: baseMs + 1000, aiFetcher: mockAiFetcher }
+    );
+    assert.equal(r.status, 200);
+  }
+  const limited = await handleRequest(
+    new Request("https://rewards.example/api/ai/chat", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "One too many" }),
+    }),
+    env,
+    { jwksFetcher, nowMs: baseMs + 2000, aiFetcher: mockAiFetcher }
+  );
+  assert.equal(limited.status, 429);
+  assert.ok(limited.headers.get("Retry-After"));
 });

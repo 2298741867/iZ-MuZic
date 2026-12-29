@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright 2026 Izzuddin Stonewall Slaton (with Gemini)
+// Copyright 2026 iZzuddin Slaton with Gemini, Muse, Cloudflare, Firebase, and AI Studio
 // Zero-dependency $0 Cloudflare Workers + D1 backend for iZ-MuZic x SynchroStream
-// Server-authoritative rewards, contributions, verified streams, and redemptions.
+// Server-authoritative rewards, contributions, verified streams, vault, and Gemini AI proxy.
 
 const GOOGLE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
@@ -57,6 +57,53 @@ const STREAM_REWARD_MIN_SECONDS = 15;
 const STREAM_REWARD_COOLDOWN_MS = 10_000;
 const CONTRIBUTION_COOLDOWN_MS = 3_000;
 const DEFAULT_MAX_BODY_BYTES = 16_384;
+const AI_MAX_BODY_BYTES = 65_536;
+const AI_MAX_MESSAGE_CHARS = 8_000;
+const AI_MAX_SYSTEM_PROMPT_CHARS = 4_000;
+const AI_MAX_HISTORY_ITEM_CHARS = 4_000;
+const AI_MAX_HISTORY_ITEMS = 10;
+const AI_RATE_LIMIT_WINDOW_MS = 60_000;
+const AI_RATE_LIMIT_MAX_REQUESTS = 20;
+const AI_MAX_RATE_BUCKETS = 2_000;
+const DEFAULT_AI_MODEL = "gemini-3.5-flash-lite";
+const ALLOWED_AI_MODELS = new Set([
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-4-argon",
+  "gemini-flash-latest",
+]);
+const aiRateBuckets = new Map();
+
+function checkAiRateLimit(uid, nowMs) {
+  let bucket = aiRateBuckets.get(uid);
+  if (!bucket || nowMs >= bucket.resetAt) {
+    bucket = { count: 0, resetAt: nowMs + AI_RATE_LIMIT_WINDOW_MS };
+  }
+  bucket.count += 1;
+  aiRateBuckets.set(uid, bucket);
+
+  if (aiRateBuckets.size > AI_MAX_RATE_BUCKETS) {
+    for (const [k, v] of aiRateBuckets) {
+      if (nowMs >= v.resetAt) aiRateBuckets.delete(k);
+    }
+    if (aiRateBuckets.size > AI_MAX_RATE_BUCKETS) {
+      for (const k of aiRateBuckets.keys()) {
+        if (aiRateBuckets.size <= AI_MAX_RATE_BUCKETS) break;
+        if (k !== uid) aiRateBuckets.delete(k);
+      }
+    }
+  }
+
+  return {
+    allowed: bucket.count <= AI_RATE_LIMIT_MAX_REQUESTS,
+    remaining: Math.max(0, AI_RATE_LIMIT_MAX_REQUESTS - bucket.count),
+    retryAfterSec: Math.max(1, Math.ceil((bucket.resetAt - nowMs) / 1000)),
+  };
+}
+
+export function resetAiRateLimits() {
+  aiRateBuckets.clear();
+}
 
 const JWKS_MIN_REFRESH_INTERVAL_MS = 60_000;
 
@@ -937,6 +984,120 @@ async function handleRedemption(db, userId, request, nowMs) {
   );
 }
 
+async function handleAiChat(env, userId, request, nowMs, aiFetcher = fetch) {
+  const apiKey = typeof env?.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
+  if (!apiKey) {
+    return jsonResponse(
+      { error: "GEMINI_API_KEY secret is not configured on the rewards Worker." },
+      503,
+      request
+    );
+  }
+
+  const rate = checkAiRateLimit(userId, nowMs);
+  if (!rate.allowed) {
+    const res = jsonResponse(
+      { error: "AI rate limit exceeded. Please wait a moment and try again." },
+      429,
+      request
+    );
+    res.headers.set("Retry-After", String(rate.retryAfterSec));
+    return res;
+  }
+
+  const body = await readJsonBody(request, AI_MAX_BODY_BYTES);
+  const message =
+    typeof body.message === "string" ? body.message.trim().slice(0, AI_MAX_MESSAGE_CHARS) : "";
+  if (!message) {
+    return jsonResponse({ error: "message must be a non-empty string" }, 400, request);
+  }
+
+  const requestedModel = typeof body.model === "string" ? body.model.trim() : "";
+  const model = requestedModel
+    ? ALLOWED_AI_MODELS.has(requestedModel)
+      ? requestedModel
+      : null
+    : DEFAULT_AI_MODEL;
+  if (!model) {
+    return jsonResponse({ error: "Unsupported AI model" }, 400, request);
+  }
+
+  const systemPrompt =
+    typeof body.systemPrompt === "string"
+      ? body.systemPrompt.trim().slice(0, AI_MAX_SYSTEM_PROMPT_CHARS)
+      : "";
+
+  const contents = [];
+  if (Array.isArray(body.history)) {
+    for (const item of body.history.slice(-AI_MAX_HISTORY_ITEMS)) {
+      if (
+        (item?.role === "user" || item?.role === "model") &&
+        typeof item?.text === "string" &&
+        item.text.trim()
+      ) {
+        contents.push({
+          role: item.role,
+          parts: [{ text: item.text.trim().slice(0, AI_MAX_HISTORY_ITEM_CHARS) }],
+        });
+      }
+    }
+  }
+  contents.push({ role: "user", parts: [{ text: message }] });
+
+  const upstreamPayload = {
+    contents,
+    generationConfig: {
+      temperature: 0.7,
+      maxOutputTokens: 1024,
+    },
+  };
+  if (systemPrompt) {
+    upstreamPayload.systemInstruction = { parts: [{ text: systemPrompt }] };
+  }
+
+  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  let geminiRes;
+  try {
+    geminiRes = await aiFetcher(geminiUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify(upstreamPayload),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (err) {
+    const isTimeout = err?.name === "TimeoutError" || err?.name === "AbortError";
+    return jsonResponse(
+      { error: isTimeout ? "AI request timed out." : "Unable to reach Gemini upstream." },
+      isTimeout ? 504 : 502,
+      request
+    );
+  }
+
+  if (!geminiRes.ok) {
+    return jsonResponse(
+      { error: `Gemini upstream error (HTTP ${geminiRes.status})` },
+      502,
+      request
+    );
+  }
+
+  const data = await geminiRes.json();
+  const reply =
+    data?.candidates?.[0]?.content?.parts
+      ?.filter((p) => !p?.thought)
+      ?.map((p) => p?.text || "")
+      .join("")
+      .trim() || "";
+  if (!reply) {
+    return jsonResponse({ error: "Gemini returned an empty response." }, 502, request);
+  }
+
+  return jsonResponse({ reply, model, remainingRequests: rate.remaining }, 200, request);
+}
+
 export async function handleRequest(request, env, options = {}) {
   const url = new URL(request.url);
   const nowMs = options.nowMs ?? Date.now();
@@ -960,6 +1121,7 @@ export async function handleRequest(request, env, options = {}) {
           "POST /api/rewards/streams",
           "GET /api/vault/keys",
           "PUT|PATCH|DELETE /api/vault/keys/:keyId",
+          "POST /api/ai/chat",
         ],
         auth: "Authorization: Bearer <Firebase ID token>",
       },
@@ -974,18 +1136,21 @@ export async function handleRequest(request, env, options = {}) {
         ok: true,
         service: "iz-muzic-rewards",
         tier: "cloudflare-workers-d1-free",
+        aiConfigured: Boolean(typeof env?.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.trim()),
       },
       200,
       request
     );
   }
 
-  if (!env?.DB) {
-    return jsonResponse({ error: "D1 database binding DB is not configured" }, 503, request);
+  const isAiRoute = url.pathname === "/api/ai/chat";
+  const isDataRoute = url.pathname.startsWith("/api/rewards/") || url.pathname.startsWith("/api/vault/");
+  if (!isAiRoute && !isDataRoute) {
+    return jsonResponse({ error: "Not found" }, 404, request);
   }
 
-  if (!url.pathname.startsWith("/api/rewards/") && !url.pathname.startsWith("/api/vault/")) {
-    return jsonResponse({ error: "Not found" }, 404, request);
+  if (isDataRoute && !env?.DB) {
+    return jsonResponse({ error: "D1 database binding DB is not configured" }, 503, request);
   }
 
   const authHeader = request.headers.get("Authorization") || "";
@@ -1005,6 +1170,12 @@ export async function handleRequest(request, env, options = {}) {
   }
 
   try {
+    if (isAiRoute) {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Use POST for /api/ai/chat" }, 405, request);
+      }
+      return await handleAiChat(env, user.uid, request, nowMs, options.aiFetcher);
+    }
     if (request.method === "GET" && url.pathname === "/api/rewards/state") {
       return await handleGetState(env.DB, user.uid, request);
     }

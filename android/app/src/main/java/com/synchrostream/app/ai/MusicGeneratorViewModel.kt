@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 iZzuddin Slaton with Gemini, Muse, Cloudflare, Firebase, and AI Studio
 package com.synchrostream.app.ai
 
 import android.media.AudioAttributes
@@ -6,8 +8,6 @@ import android.media.AudioTrack
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.Firebase
-import com.google.firebase.ai.ai
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.Dispatchers
@@ -125,12 +125,14 @@ class MusicGeneratorViewModel : ViewModel() {
                     }
                 """.trimIndent()
 
-                val model = Firebase.ai.generativeModel("gemini-3.8-flash")
-                val response = withTimeout(60_000L) {
-                    model.generateContent(fullPrompt)
+                val text = withTimeout(60_000L) {
+                    CloudflareAiProxyClient.generateReply(
+                        message = fullPrompt,
+                        modelId = "gemini-3.5-flash-lite",
+                        systemPrompt = "You are the Lyria Music Studio JSON composition planner. Respond strictly with valid JSON.",
+                        roleId = "LYRIA_MUSIC_STUDIO"
+                    )
                 }
-
-                val text = response.text.orEmpty()
                 val jsonStart = text.indexOf('{')
                 val jsonEnd = text.lastIndexOf('}')
 

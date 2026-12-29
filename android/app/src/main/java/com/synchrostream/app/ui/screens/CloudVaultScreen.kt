@@ -123,7 +123,13 @@ fun CloudVaultScreen(
             refreshVaultFromBackend()
             // Best-effort clone of any existing Firestore backup keys into Cloudflare D1 (encrypted blobs only).
             repository.observeApiKeys(userId)
-                .catch { }
+                .catch { err ->
+                    if (!isKeysLoaded) {
+                        snackbarHostState.showSnackbar(
+                            "Unable to read Firestore backup vault: ${err.localizedMessage ?: "permission denied"}"
+                        )
+                    }
+                }
                 .collect { backupKeys ->
                     if (isKeysLoaded && !hasClonedBackup && backupKeys.isNotEmpty()) {
                         hasClonedBackup = true
@@ -135,6 +141,11 @@ fun CloudVaultScreen(
                                     if (count > 0) {
                                         refreshVaultFromBackend()
                                     }
+                                }
+                                .onFailure { err ->
+                                    snackbarHostState.showSnackbar(
+                                        "Backup vault sync failed: ${err.localizedMessage ?: "error"}"
+                                    )
                                 }
                         }
                     } else if (!isKeysLoaded && backupKeys.isNotEmpty()) {
